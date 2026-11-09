@@ -1,0 +1,30 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Resumen
+
+App de escritorio para Linux (Omarchy/Hyprland) que replica Caesium: comprimir, convertir formato y redimensionar imágenes por lotes. Backend en Rust (Tauri 2) usando el crate `libcaesium` (Apache-2.0; JPEG/PNG/WebP/GIF/TIFF, **sin AVIF**); frontend en JS vanilla ESM sin build, con la estética de `~/Projects/sitio-cli/app/renderer` (papel `#f2f1ed`, tinta `#0a0a0a`, acentos planos, Anton + IBM Plex Mono, bordes de 2px, MAYÚSCULAS, tema claro/oscuro/Omarchy). Textos al usuario, comentarios e identificadores de dominio en **español**. Es un proyecto de aprendizaje: al terminar una tarea explica qué, por qué y en qué orden.
+
+## Comandos
+
+Toolchain vía mise (`rust@latest`, ≥ 1.90 por `libcaesium`) y `tauri-cli` v2 (`cargo tauri`). `mozjpeg-sys` necesita `base-devel`, `cmake` y `nasm` (`sudo pacman -S nasm`).
+
+```bash
+cargo tauri dev                  # arrancar la app (desde la raíz)
+cargo tauri build                # empaquetar
+cd src-tauri && cargo test       # pruebas del motor
+cd src-tauri && cargo test <nombre>   # una sola prueba
+cd src-tauri && cargo clippy && cargo fmt --check
+```
+
+## Arquitectura
+
+- `src-tauri/`: motor Rust. `trabajo.rs` traduce `Ajustes` a `CSParameters` de `libcaesium`, procesa el lote en paralelo (`rayon`) y emite eventos de progreso. Los comandos Tauri son una capa fina sobre él.
+- `src/`: interfaz. **Solo habla con Rust a través de `src/api.js`** (`invoke`/`listen`); así se puede migrar a React/Vite reemplazando `src/` sin tocar el motor. La lógica pura (formato de pesos, ahorro) va en módulos sin DOM.
+- `docs/api.md`: **contrato** entre ambos lados (comandos, tipos `Ajustes`/`InfoImagen`/`ResultadoArchivo`, eventos). Cámbialo primero si cambia la interfaz; motor y frontend se desarrollan contra él.
+- El original nunca se sobrescribe salvo `si_existe: "sobrescribir"` explícito; el motor valida los rangos de `Ajustes` (no confía en el frontend).
+
+## Flujo con Orca
+
+El trabajo se reparte por worktrees: `motor` (codex, solo `src-tauri/`), `frontend` (claude, solo `src/`) y `docs` (haiku, solo `docs/` salvo `api.md`, que mantiene el coordinador). El coordinador revisa y fusiona en `main`.
