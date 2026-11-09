@@ -53,3 +53,6 @@ Errores: `invoke` rechaza con un string en español, apto para mostrar.
 - Solo se aceptan rutas a archivos existentes con formato soportado (se comprueba por contenido, no por extensión).
 - Nunca se sobrescribe el original salvo `si_existe: "sobrescribir"` explícito.
 - El motor no confía en el frontend: valida rangos de `Ajustes` en Rust.
+
+## Excepción: diálogo de archivos
+`Añadir imágenes` y `Elegir carpeta` usan `window.__TAURI__.dialog.open` (plugin `tauri-plugin-dialog`, permiso `dialog:allow-open`), no un comando propio. Solo se envía al motor lo que el usuario eligió. El arrastrar y soltar usa `onDragDropEvent` de la ventana.
