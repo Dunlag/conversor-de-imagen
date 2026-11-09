@@ -39,6 +39,7 @@
 | `procesar_lote` | `rutas: string[]`, `ajustes: Ajustes`, `id_lote: string` | `ResultadoArchivo[]` al terminar; emite eventos mientras tanto |
 | `cancelar_lote` | `id_lote: string` | `void` (los archivos en curso terminan; el resto se omite) |
 | `leer_ajustes` | — | `Ajustes` (los de por defecto si no hay o son inválidos) |
+| `leer_tema_omarchy` | — | `{ nombre: string\|null, modo: "claro"\|"oscuro"\|null, colores: { [clave]: "#rrggbb" } }` o `null` fuera de Omarchy. Lee `${XDG_STATE_HOME:-~/.local/state}/omarchy/current/theme/colors.toml` (solo claves `clave = "#hex"` válidas, más `mode`); no lanza. Sin watcher en v1: el frontend lo reconsulta al recuperar el foco |
 | `guardar_ajustes` | `ajustes: Ajustes` | `void` (valida; un valor inválido devuelve error en español) |
 
 Errores: `invoke` rechaza con un string en español, apto para mostrar.
