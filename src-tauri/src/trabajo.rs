@@ -1,0 +1,238 @@
+use crate::tipos::*;
+use caesium::{SupportedFileTypes, parameters::CSParameters};
+use image::{ImageFormat, ImageReader};
+use rayon::prelude::*;
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+use tempfile::NamedTempFile;
+
+fn error_io(e: impl std::fmt::Display) -> String {
+    format!("No se pudo acceder al archivo: {e}")
+}
+
+fn nombre_formato(formato: ImageFormat) -> Result<&'static str, String> {
+    match formato {
+        ImageFormat::Jpeg => Ok("jpeg"),
+        ImageFormat::Png => Ok("png"),
+        ImageFormat::WebP => Ok("webp"),
+        ImageFormat::Gif => Ok("gif"),
+        ImageFormat::Tiff => Ok("tiff"),
+        _ => Err("El formato de imagen no está soportado.".into()),
+    }
+}
+
+pub fn info(ruta: &str) -> Result<InfoImagen, String> {
+    let lector = ImageReader::open(ruta)
+        .map_err(error_io)?
+        .with_guessed_format()
+        .map_err(error_io)?;
+    let formato = nombre_formato(
+        lector
+            .format()
+            .ok_or("No se reconoce el formato de imagen.")?,
+    )?;
+    let (ancho, alto) = lector.into_dimensions().map_err(error_io)?;
+    Ok(InfoImagen {
+        ruta: ruta.into(),
+        nombre: Path::new(ruta)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into(),
+        formato: formato.into(),
+        ancho,
+        alto,
+        peso: fs::metadata(ruta).map_err(error_io)?.len(),
+    })
+}
+
+fn parametros(ajustes: &Ajustes, imagen: &InfoImagen) -> CSParameters {
+    let mut p = CSParameters::new();
+    p.jpeg.quality = ajustes.calidad;
+    p.png.quality = ajustes.calidad;
+    p.webp.quality = ajustes.calidad;
+    p.gif.quality = if ajustes.sin_perdida {
+        100
+    } else {
+        ajustes.calidad
+    };
+    p.jpeg.optimize = ajustes.sin_perdida;
+    p.png.optimize = ajustes.sin_perdida;
+    p.webp.lossless = ajustes.sin_perdida;
+    p.keep_metadata = ajustes.conservar_metadatos;
+    p.jpeg.preserve_icc = ajustes.conservar_metadatos;
+    // La biblioteca estira cuando recibe ambas dimensiones: calculamos antes la proporción.
+    let (w, h) = (imagen.ancho as f64, imagen.alto as f64);
+    let escala = match ajustes.redimension {
+        Redimension::Ninguna => return p,
+        Redimension::Porcentaje { valor } => valor as f64 / 100.,
+        Redimension::Ancho { valor } => valor as f64 / w,
+        Redimension::Alto { valor } => valor as f64 / h,
+        Redimension::Caja { ancho, alto } => (ancho as f64 / w).min(alto as f64 / h).min(1.),
+    };
+    p.width = (w * escala).round().max(1.) as u32;
+    p.height = (h * escala).round().max(1.) as u32;
+    p
+}
+
+fn tipo(formato: &str) -> SupportedFileTypes {
+    match formato {
+        "jpeg" => SupportedFileTypes::Jpeg,
+        "png" => SupportedFileTypes::Png,
+        "webp" => SupportedFileTypes::WebP,
+        "gif" => SupportedFileTypes::Gif,
+        _ => SupportedFileTypes::Tiff,
+    }
+}
+
+pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
+    let mut resultado = ResultadoArchivo {
+        ruta: ruta.into(),
+        salida: String::new(),
+        ok: false,
+        peso_antes: fs::metadata(ruta).map_or(0, |m| m.len()),
+        peso_despues: 0,
+        error: None,
+    };
+    let operacion = || -> Result<(String, u64), String> {
+        ajustes.validar()?;
+        let imagen = info(ruta)?;
+        let formato = if ajustes.formato == "original" {
+            &imagen.formato
+        } else {
+            &ajustes.formato
+        };
+        if ajustes.sin_perdida && formato == "gif" {
+            return Err("libcaesium no permite garantizar compresión GIF sin pérdida.".into());
+        }
+        let original = Path::new(ruta);
+        let carpeta = ajustes
+            .salida
+            .carpeta
+            .as_deref()
+            .map(Path::new)
+            .unwrap_or_else(|| {
+                original
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new("."))
+            });
+        fs::create_dir_all(carpeta).map_err(error_io)?;
+        let nombre = format!(
+            "{}{}",
+            original.file_stem().unwrap_or_default().to_string_lossy(),
+            ajustes.salida.sufijo
+        );
+        let destino = carpeta.join(format!("{nombre}.{formato}"));
+        let mut temporal = NamedTempFile::new_in(carpeta).map_err(error_io)?;
+        let mut p = parametros(ajustes, &imagen);
+        let fuente = fs::read(ruta).map_err(error_io)?;
+        let convertido = if formato != &imagen.formato {
+            Some(
+                caesium::convert_in_memory(fuente.clone(), &p, tipo(formato))
+                    .map_err(|e| format!("No se pudo convertir la imagen: {e}"))?,
+            )
+        } else {
+            None
+        };
+        let bytes = if let Some(maximo) = ajustes.tamano_objetivo {
+            // La búsqueda debe operar sobre el formato final y redimensionar una sola vez.
+            let entrada = if let Some(convertido) = convertido {
+                p.width = 0;
+                p.height = 0;
+                convertido
+            } else if fuente.len() as u64 <= maximo && p.width == 0 && p.height == 0 {
+                // compress_to_size copia las entradas pequeñas: aplicar antes calidad y metadatos.
+                caesium::compress_in_memory(fuente, &p)
+                    .map_err(|e| format!("No se pudo comprimir la imagen: {e}"))?
+            } else {
+                fuente
+            };
+            let intermedio = NamedTempFile::new_in(carpeta).map_err(error_io)?;
+            fs::write(intermedio.path(), entrada).map_err(error_io)?;
+            caesium::compress_to_size(
+                intermedio.path().to_string_lossy().into(),
+                temporal.path().to_string_lossy().into(),
+                &mut p,
+                maximo as usize,
+                false,
+            )
+            .map_err(|e| format!("No se pudo alcanzar el tamaño objetivo: {e}"))?;
+            let bytes = fs::read(temporal.path()).map_err(error_io)?;
+            // Algunas búsquedas de libcaesium terminan por tolerancia aunque excedan el máximo.
+            if bytes.len() as u64 > maximo {
+                return Err("No se puede alcanzar el tamaño objetivo con estos ajustes.".into());
+            }
+            bytes
+        } else if let Some(convertido) = convertido {
+            convertido
+        } else {
+            caesium::compress_in_memory(fuente, &p)
+                .map_err(|e| format!("No se pudo comprimir la imagen: {e}"))?
+        };
+        temporal.as_file_mut().set_len(0).map_err(error_io)?;
+        temporal.write_all(&bytes).map_err(error_io)?;
+        temporal.as_file().sync_all().map_err(error_io)?;
+        let mut candidato = destino.clone();
+        let mut numero = 1;
+        loop {
+            if ajustes.si_existe == "sobrescribir" {
+                temporal.persist(&candidato).map_err(error_io)?;
+                break;
+            }
+            // persist_noclobber evita carreras, enlaces y duplicados sin tocar el destino existente.
+            match temporal.persist_noclobber(&candidato) {
+                Ok(_) => break,
+                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    temporal = e.file;
+                    if ajustes.si_existe == "omitir" {
+                        return Err("Omitido: el archivo de salida ya existe.".into());
+                    }
+                    candidato = carpeta.join(format!("{nombre}_{numero}.{formato}"));
+                    numero += 1;
+                }
+                Err(e) => return Err(error_io(e)),
+            }
+        }
+        Ok((candidato.to_string_lossy().into(), bytes.len() as u64))
+    };
+    match operacion() {
+        Ok((salida, peso)) => {
+            resultado.salida = salida;
+            resultado.peso_despues = peso;
+            resultado.ok = true;
+        }
+        Err(e) => resultado.error = Some(e),
+    }
+    resultado
+}
+
+pub fn lote(
+    rutas: &[String],
+    ajustes: &Ajustes,
+    cancelado: &AtomicBool,
+    progreso: impl Fn(usize, &ResultadoArchivo) + Sync,
+) -> Vec<ResultadoArchivo> {
+    let hechos = Mutex::new(0);
+    rutas
+        .par_iter()
+        .filter_map(|ruta| {
+            if cancelado.load(Ordering::SeqCst) {
+                return None;
+            }
+            let resultado = procesar_archivo(ruta, ajustes);
+            // Serializar el contador junto al envío mantiene el progreso monótono.
+            let mut hechos = hechos.lock().unwrap_or_else(|e| e.into_inner());
+            *hechos += 1;
+            progreso(*hechos, &resultado);
+            Some(resultado)
+        })
+        .collect()
+}
