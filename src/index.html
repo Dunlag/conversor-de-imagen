@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es" data-tema="claro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost">
+  <title>Conversor de imagen</title>
+  <link rel="stylesheet" href="estilos.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="app">
+  <header class="cabecera">
+    <h1 class="titular">Conversor de imagen</h1>
+    <fieldset class="segmentos" id="tema" aria-label="Tema">
+      <label><input type="radio" name="tema" value="claro"><span>Claro</span></label>
+      <label><input type="radio" name="tema" value="oscuro"><span>Oscuro</span></label>
+      <label><input type="radio" name="tema" value="sistema"><span>Sistema</span></label>
+    </fieldset>
+  </header>
+
+  <main class="cuerpo">
+    <section class="izquierda" aria-label="Archivos">
+      <div id="zona-soltar" class="soltar">
+        <p><b>Suelta aquí tus imágenes</b><br><span class="mudo">JPEG · PNG · WebP · GIF · TIFF</span></p>
+        <button type="button" id="anadir" class="boton">Añadir imágenes</button>
+      </div>
+      <div class="lista-cab" aria-hidden="true"><span>Archivo</span><span>Formato</span><span>Dimensiones</span><span>Peso</span><span>Ahorro</span></div>
+      <ul id="lista" class="lista" aria-label="Lista de imágenes"></ul>
+      <p id="vacio" class="mudo vacio">Aún no hay imágenes.</p>
+      <button type="button" id="vaciar" class="enlace" hidden>Vaciar lista</button>
+    </section>
+
+    <form class="ajustes" id="ajustes" aria-label="Ajustes" autocomplete="off" onsubmit="return false">
+      <fieldset class="campo-g"><legend>Formato destino</legend>
+        <div class="segmentos" id="g-formato">
+          <label><input type="radio" name="formato" value="original"><span>Original</span></label>
+          <label><input type="radio" name="formato" value="jpeg"><span>JPEG</span></label>
+          <label><input type="radio" name="formato" value="png"><span>PNG</span></label>
+          <label><input type="radio" name="formato" value="webp"><span>WebP</span></label>
+        </div>
+      </fieldset>
+
+      <div class="campo-g">
+        <label for="calidad">Calidad <output id="calidad-v">80</output></label>
+        <input type="range" id="calidad" min="1" max="100" step="1">
+        <label class="check-l"><input type="checkbox" id="sin_perdida"> Sin pérdida</label>
+      </div>
+
+      <div class="campo-g">
+        <label for="objetivo">Tamaño objetivo (KB por archivo, vacío = ninguno)</label>
+        <input type="number" id="objetivo" min="1" step="1" inputmode="numeric">
+      </div>
+
+      <fieldset class="campo-g"><legend>Redimensionar</legend>
+        <div class="segmentos" id="g-modo">
+          <label><input type="radio" name="modo" value="ninguna"><span>Ninguna</span></label>
+          <label><input type="radio" name="modo" value="porcentaje"><span>%</span></label>
+          <label><input type="radio" name="modo" value="ancho"><span>Ancho</span></label>
+          <label><input type="radio" name="modo" value="alto"><span>Alto</span></label>
+          <label><input type="radio" name="modo" value="caja"><span>Caja</span></label>
+        </div>
+        <div class="fila-num" id="fila-num">
+          <label id="l-valor" for="valor">Valor</label><input type="number" id="valor" min="1" step="1" inputmode="numeric">
+          <label id="l-ancho" for="r-ancho">Ancho (px)</label><input type="number" id="r-ancho" min="1" step="1" inputmode="numeric">
+          <label id="l-alto" for="r-alto">Alto (px)</label><input type="number" id="r-alto" min="1" step="1" inputmode="numeric">
+        </div>
+      </fieldset>
+
+      <div class="campo-g"><label class="check-l"><input type="checkbox" id="metadatos"> Conservar metadatos (EXIF)</label></div>
+
+      <div class="campo-g">
+        <label for="carpeta">Carpeta de salida (vacío = junto al original)</label>
+        <div class="fila-carpeta"><input type="text" id="carpeta" spellcheck="false"><button type="button" id="elegir-carpeta" class="boton-l">Elegir…</button></div>
+        <label for="sufijo">Sufijo del nombre</label>
+        <input type="text" id="sufijo" spellcheck="false">
+      </div>
+
+      <fieldset class="campo-g"><legend>Si el archivo ya existe</legend>
+        <div class="segmentos" id="g-existe">
+          <label><input type="radio" name="existe" value="renombrar"><span>Renombrar</span></label>
+          <label><input type="radio" name="existe" value="omitir"><span>Omitir</span></label>
+          <label><input type="radio" name="existe" value="sobrescribir"><span>Sobrescribir</span></label>
+        </div>
+        <p id="aviso-sobrescribir" class="aviso" hidden>Sobrescribir puede machacar el original si la salida cae junto a él.</p>
+      </fieldset>
+    </form>
+  </main>
+
+  <footer class="pie">
+    <div class="progreso-g">
+      <div id="progreso" class="progreso" role="progressbar" aria-label="Progreso del lote" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+      <p id="estado" class="estado" role="status" aria-live="polite">Listo.</p>
+    </div>
+    <div class="acciones">
+      <button type="button" id="comprimir" class="boton" disabled>Comprimir</button>
+      <button type="button" id="cancelar" class="boton-l" hidden>Cancelar</button>
+    </div>
+    <p id="error" class="error" role="alert" hidden></p>
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,16 @@
+// Lógica pura: ahorro por archivo y resumen del lote.
+// Porcentaje entero ahorrado; negativo si el resultado pesa más. null si no hay datos válidos.
+export function porcentajeAhorro(antes, despues) {
+  if (!(antes > 0) || !Number.isFinite(despues) || despues < 0) return null;
+  return Math.round((1 - despues / antes) * 100);
+}
+
+// Suma solo los archivos con ok === true; los fallidos se cuentan aparte.
+export function resumenLote(resultados) {
+  let bytesAntes = 0, bytesDespues = 0, fallidos = 0, hechos = 0;
+  for (const r of resultados) {
+    if (r.ok) { bytesAntes += r.peso_antes; bytesDespues += r.peso_despues; hechos++; } else fallidos++;
+  }
+  return { hechos, fallidos, bytesAntes, bytesDespues, ahorrados: bytesAntes - bytesDespues,
+    porcentaje: porcentajeAhorro(bytesAntes, bytesDespues) };
+}
