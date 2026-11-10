@@ -1,0 +1,165 @@
+Ejemplo permanente: src-tauri/examples/lote.rs
+
+Uso:
+mise exec rust -- cargo run --manifest-path src-tauri/Cargo.toml --example lote -- <entrada> <salida> <preset>
+
+Presets: comprimir80 (formato original, calidad 80); webp (WebP, calidad 80); redimensionar50 (formato original, mitad de ancho y alto, calidad 80).
+Todas usan sufijo _min, si_existe=renombrar, sin_perdida=false, conservar_metadatos=false y sin objetivo de bytes.
+La clasificación de entradas y salidas usa trabajo::info por contenido; el procesamiento invoca trabajo::lote con Rayon, igual que el comando Tauri procesar_lote.
+
+Resultado: 36 salidas comprobadas con magick identify, ninguna con formato o dimensiones incorrectos, todos los permisos 0644 conservados, 6 originales intactos por SHA256 después de cada pasada.
+Cada segunda pasada creó 6 archivos nuevos y conservó los SHA256 de las 6 salidas anteriores; cada preset acabó con 12 archivos.
+Las colisiones en WebP entre grande.jpg/grande.png y muestra.jpg/muestra.png/muestra.webp también se resolvieron mediante renombrado atómico.
+Observación: degradado.png crece de 12836 a 14114 bytes con comprimir80 (-9,96 % de ahorro); no es un error de formato ni una sobrescritura y se muestra sin ocultarlo.
+
+Resumen (34819288 bytes de entrada por pasada):
+| preset | tiempo lote pasada 1 (s) | tiempo lote pasada 2 (s) | bytes salida por pasada | ahorro total % |
+|---|---:|---:|---:|---:|
+| comprimir80 | 49.527 | 32.181 | 3697120 | 89.38 |
+| webp | 12.388 | 12.623 | 871286 | 97.50 |
+| redimensionar50 | 37.849 | 46.859 | 891612 | 97.44 |
+
+Tiempos observados con compilación dev y 8 hilos Rayon; las pruebas y Clippy coincidieron con la primera pasada, por lo que no son un benchmark aislado.
+
+Comprobaciones de código (todas con salida 0):
+- cargo build --manifest-path src-tauri/Cargo.toml --example lote: terminado en 25,25 s.
+- cargo test --manifest-path src-tauri/Cargo.toml: 1 prueba IPC y 12 funcionales; 13 aprobadas, 0 fallidas; compilación 11,69 s, pruebas funcionales 1,88 s.
+- cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings: sin advertencias, incluyendo ejemplos y pruebas; terminado en 18,05 s.
+- cargo fmt --manifest-path src-tauri/Cargo.toml --check: salida vacía, código 0.
+
+Tablas completas y comprobaciones por archivo:
+Verificación del ejemplo lote: mismo camino paralelo trabajo::lote que procesar_lote
+
+Entrada: /tmp/claude-1000/-home-dunlag-Projects-conversor-de-imagen/3bc57bf0-656e-4bcb-b8f2-d4c813747a10/scratchpad/lote
+Salida: /tmp/claude-1000/-home-dunlag-Projects-conversor-de-imagen/3bc57bf0-656e-4bcb-b8f2-d4c813747a10/scratchpad/out/<preset>
+Tiempos internos: únicamente trabajo::lote; tiempos de proceso: incluyen inspección y tabla, sin compilación ni comprobaciones externas.
+
+=== comprimir80, pasada 1 ===
+Preset: comprimir80; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
+| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
+|---|---|---|---|---|---|---:|---:|---:|---|---|
+| degradado.png | degradado_min.png | png | png | 1600x900 | 1600x900 | 12836 | 14114 | -9.96 | 0644/0644 |  |
+| grande.jpg | grande_min.jpg | jpeg | jpeg | 3000x2000 | 3000x2000 | 3463278 | 505916 | 85.39 | 0644/0644 |  |
+| grande.png | grande_min.png | png | png | 3000x2000 | 3000x2000 | 31295808 | 3174304 | 89.86 | 0644/0644 |  |
+| muestra.jpg | muestra_min.jpg | jpeg | jpeg | 240x160 | 240x160 | 7570 | 1083 | 85.69 | 0644/0644 |  |
+| muestra.png | muestra_min.png | png | png | 240x160 | 240x160 | 39350 | 1301 | 96.69 | 0644/0644 |  |
+| muestra.webp | muestra_min.webp | webp | webp | 240x160 | 240x160 | 446 | 402 | 9.87 | 0644/0644 |  |
+Tiempo del lote: 49.527 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/3697120
+Tiempo de proceso: 49.539 s; salida: 0
+Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 0 salidas previas intactas; 6 archivos nuevos.
+  identify degradado_min.png: PNG 1600x900, 14114 bytes, modo 0644
+  identify grande_min.jpg: JPEG 3000x2000, 505916 bytes, modo 0644
+  identify grande_min.png: PNG 3000x2000, 3174304 bytes, modo 0644
+  identify muestra_min.jpg: JPEG 240x160, 1083 bytes, modo 0644
+  identify muestra_min.png: PNG 240x160, 1301 bytes, modo 0644
+  identify muestra_min.webp: WEBP 240x160, 402 bytes, modo 0644
+
+=== comprimir80, pasada 2 ===
+Preset: comprimir80; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
+| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
+|---|---|---|---|---|---|---:|---:|---:|---|---|
+| degradado.png | degradado_min_1.png | png | png | 1600x900 | 1600x900 | 12836 | 14114 | -9.96 | 0644/0644 |  |
+| grande.jpg | grande_min_1.jpg | jpeg | jpeg | 3000x2000 | 3000x2000 | 3463278 | 505916 | 85.39 | 0644/0644 |  |
+| grande.png | grande_min_1.png | png | png | 3000x2000 | 3000x2000 | 31295808 | 3174304 | 89.86 | 0644/0644 |  |
+| muestra.jpg | muestra_min_1.jpg | jpeg | jpeg | 240x160 | 240x160 | 7570 | 1083 | 85.69 | 0644/0644 |  |
+| muestra.png | muestra_min_1.png | png | png | 240x160 | 240x160 | 39350 | 1301 | 96.69 | 0644/0644 |  |
+| muestra.webp | muestra_min_1.webp | webp | webp | 240x160 | 240x160 | 446 | 402 | 9.87 | 0644/0644 |  |
+Tiempo del lote: 32.181 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/3697120
+Tiempo de proceso: 32.191 s; salida: 0
+Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 6 salidas previas intactas; 6 archivos nuevos.
+  identify degradado_min_1.png: PNG 1600x900, 14114 bytes, modo 0644
+  identify grande_min_1.jpg: JPEG 3000x2000, 505916 bytes, modo 0644
+  identify grande_min_1.png: PNG 3000x2000, 3174304 bytes, modo 0644
+  identify muestra_min_1.jpg: JPEG 240x160, 1083 bytes, modo 0644
+  identify muestra_min_1.png: PNG 240x160, 1301 bytes, modo 0644
+  identify muestra_min_1.webp: WEBP 240x160, 402 bytes, modo 0644
+
+=== webp, pasada 1 ===
+Preset: webp; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
+| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
+|---|---|---|---|---|---|---:|---:|---:|---|---|
+| degradado.png | degradado_min.webp | png | webp | 1600x900 | 1600x900 | 12836 | 8066 | 37.16 | 0644/0644 |  |
+| grande.jpg | grande_min_1.webp | jpeg | webp | 3000x2000 | 3000x2000 | 3463278 | 467310 | 86.51 | 0644/0644 |  |
+| grande.png | grande_min.webp | png | webp | 3000x2000 | 3000x2000 | 31295808 | 394700 | 98.74 | 0644/0644 |  |
+| muestra.jpg | muestra_min_1.webp | jpeg | webp | 240x160 | 240x160 | 7570 | 400 | 94.72 | 0644/0644 |  |
+| muestra.png | muestra_min_2.webp | png | webp | 240x160 | 240x160 | 39350 | 408 | 98.96 | 0644/0644 |  |
+| muestra.webp | muestra_min.webp | webp | webp | 240x160 | 240x160 | 446 | 402 | 9.87 | 0644/0644 |  |
+Tiempo del lote: 12.388 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/871286
+Tiempo de proceso: 12.398 s; salida: 0
+Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 0 salidas previas intactas; 6 archivos nuevos.
+  identify degradado_min.webp: WEBP 1600x900, 8066 bytes, modo 0644
+  identify grande_min_1.webp: WEBP 3000x2000, 467310 bytes, modo 0644
+  identify grande_min.webp: WEBP 3000x2000, 394700 bytes, modo 0644
+  identify muestra_min_1.webp: WEBP 240x160, 400 bytes, modo 0644
+  identify muestra_min_2.webp: WEBP 240x160, 408 bytes, modo 0644
+  identify muestra_min.webp: WEBP 240x160, 402 bytes, modo 0644
+
+=== webp, pasada 2 ===
+Preset: webp; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
+| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
+|---|---|---|---|---|---|---:|---:|---:|---|---|
+| degradado.png | degradado_min_1.webp | png | webp | 1600x900 | 1600x900 | 12836 | 8066 | 37.16 | 0644/0644 |  |
+| grande.jpg | grande_min_3.webp | jpeg | webp | 3000x2000 | 3000x2000 | 3463278 | 467310 | 86.51 | 0644/0644 |  |
+| grande.png | grande_min_2.webp | png | webp | 3000x2000 | 3000x2000 | 31295808 | 394700 | 98.74 | 0644/0644 |  |
+| muestra.jpg | muestra_min_5.webp | jpeg | webp | 240x160 | 240x160 | 7570 | 400 | 94.72 | 0644/0644 |  |
+| muestra.png | muestra_min_4.webp | png | webp | 240x160 | 240x160 | 39350 | 408 | 98.96 | 0644/0644 |  |
+| muestra.webp | muestra_min_3.webp | webp | webp | 240x160 | 240x160 | 446 | 402 | 9.87 | 0644/0644 |  |
+Tiempo del lote: 12.623 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/871286
+Tiempo de proceso: 12.635 s; salida: 0
+Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 6 salidas previas intactas; 6 archivos nuevos.
+  identify degradado_min_1.webp: WEBP 1600x900, 8066 bytes, modo 0644
+  identify grande_min_3.webp: WEBP 3000x2000, 467310 bytes, modo 0644
+  identify grande_min_2.webp: WEBP 3000x2000, 394700 bytes, modo 0644
+  identify muestra_min_5.webp: WEBP 240x160, 400 bytes, modo 0644
+  identify muestra_min_4.webp: WEBP 240x160, 408 bytes, modo 0644
+  identify muestra_min_3.webp: WEBP 240x160, 402 bytes, modo 0644
+
+=== redimensionar50, pasada 1 ===
+Preset: redimensionar50; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
+| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
+|---|---|---|---|---|---|---:|---:|---:|---|---|
+| degradado.png | degradado_min.png | png | png | 1600x900 | 800x450 | 12836 | 3864 | 69.90 | 0644/0644 |  |
+| grande.jpg | grande_min.jpg | jpeg | jpeg | 3000x2000 | 1500x1000 | 3463278 | 148755 | 95.70 | 0644/0644 |  |
+| grande.png | grande_min.png | png | png | 3000x2000 | 1500x1000 | 31295808 | 737566 | 97.64 | 0644/0644 |  |
+| muestra.jpg | muestra_min.jpg | jpeg | jpeg | 240x160 | 120x80 | 7570 | 624 | 91.76 | 0644/0644 |  |
+| muestra.png | muestra_min.png | png | png | 240x160 | 120x80 | 39350 | 547 | 98.61 | 0644/0644 |  |
+| muestra.webp | muestra_min.webp | webp | webp | 240x160 | 120x80 | 446 | 256 | 42.60 | 0644/0644 |  |
+Tiempo del lote: 37.849 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/891612
+Tiempo de proceso: 37.858 s; salida: 0
+Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 0 salidas previas intactas; 6 archivos nuevos.
+  identify degradado_min.png: PNG 800x450, 3864 bytes, modo 0644
+  identify grande_min.jpg: JPEG 1500x1000, 148755 bytes, modo 0644
+  identify grande_min.png: PNG 1500x1000, 737566 bytes, modo 0644
+  identify muestra_min.jpg: JPEG 120x80, 624 bytes, modo 0644
+  identify muestra_min.png: PNG 120x80, 547 bytes, modo 0644
+  identify muestra_min.webp: WEBP 120x80, 256 bytes, modo 0644
+
+=== redimensionar50, pasada 2 ===
+Preset: redimensionar50; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
+| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
+|---|---|---|---|---|---|---:|---:|---:|---|---|
+| degradado.png | degradado_min_1.png | png | png | 1600x900 | 800x450 | 12836 | 3864 | 69.90 | 0644/0644 |  |
+| grande.jpg | grande_min_1.jpg | jpeg | jpeg | 3000x2000 | 1500x1000 | 3463278 | 148755 | 95.70 | 0644/0644 |  |
+| grande.png | grande_min_1.png | png | png | 3000x2000 | 1500x1000 | 31295808 | 737566 | 97.64 | 0644/0644 |  |
+| muestra.jpg | muestra_min_1.jpg | jpeg | jpeg | 240x160 | 120x80 | 7570 | 624 | 91.76 | 0644/0644 |  |
+| muestra.png | muestra_min_1.png | png | png | 240x160 | 120x80 | 39350 | 547 | 98.61 | 0644/0644 |  |
+| muestra.webp | muestra_min_1.webp | webp | webp | 240x160 | 120x80 | 446 | 256 | 42.60 | 0644/0644 |  |
+Tiempo del lote: 46.859 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/891612
+Tiempo de proceso: 46.877 s; salida: 0
+Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 6 salidas previas intactas; 6 archivos nuevos.
+  identify degradado_min_1.png: PNG 800x450, 3864 bytes, modo 0644
+  identify grande_min_1.jpg: JPEG 1500x1000, 148755 bytes, modo 0644
+  identify grande_min_1.png: PNG 1500x1000, 737566 bytes, modo 0644
+  identify muestra_min_1.jpg: JPEG 120x80, 624 bytes, modo 0644
+  identify muestra_min_1.png: PNG 120x80, 547 bytes, modo 0644
+  identify muestra_min_1.webp: WEBP 120x80, 256 bytes, modo 0644
+
+SHA256 de originales ANTES = DESPUÉS (todas las pasadas):
+c65be72b38021062d70d3762963cfc74518a91ecaa7bf7ab1258c2edd60a39e9  degradado.png
+3745d78543f8e159c04afbbcce9eebdcfa9cc287e6757ade1849b658dfbecde1  grande.jpg
+032828bd610d6d3f5742b515fb90cdc999d927038609f80487fac4648ebd10a4  grande.png
+3ee229069629af5b6ada7bbd51dce3953e024e6f759f930ed077dd2548594050  muestra.jpg
+e5181659b212b31bd1c850469eb16b9481e7445ef13e87e0c49f04f8f5ca1939  muestra.png
+aeba5ec6f35da118bfd4da4445624d493ffe02fc3843d15c8fbfe4b2f35f997a  muestra.webp
+
+Datos detallados de identificación y hashes de todas las salidas: /tmp/motor-lotes-evidencia.json
