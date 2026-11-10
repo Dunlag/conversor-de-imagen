@@ -51,3 +51,15 @@ test('resolverTema', () => {
   assert.equal(resolverTema('sistema', true), 'oscuro');
   assert.equal(resolverTema('???', false), 'claro');
 });
+
+import { huellaTema } from '../src/tema-puro.js';
+test('huellaTema: igual si no cambia (aunque cambie el orden de claves) y distinta si cambia algo', () => {
+  const o = { nombre: 'x', modo: 'oscuro', colores: { background: '#000', foreground: '#fff' } };
+  const reorden = { ...o, colores: { foreground: '#fff', background: '#000' } };
+  assert.equal(huellaTema('sistema', o, false), huellaTema('sistema', reorden, true));
+  assert.notEqual(huellaTema('sistema', o, false), huellaTema('sistema', { ...o, colores: { ...o.colores, background: '#111' } }, false));
+  assert.notEqual(huellaTema('sistema', o, false), huellaTema('sistema', { ...o, modo: 'claro' }, false));
+  assert.notEqual(huellaTema('sistema', o, false), huellaTema('claro', o, false));
+  assert.notEqual(huellaTema('sistema', null, true), huellaTema('sistema', null, false)); // sin Omarchy manda el SO
+  assert.equal(huellaTema('oscuro', o, true), huellaTema('oscuro', null, false)); // fijo: Omarchy no cuenta
+});
