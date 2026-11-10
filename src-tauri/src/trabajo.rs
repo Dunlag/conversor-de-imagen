@@ -130,7 +130,18 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
             original.file_stem().unwrap_or_default().to_string_lossy(),
             ajustes.salida.sufijo
         );
-        let destino = carpeta.join(format!("{nombre}.{formato}"));
+        // El formato se detecta por contenido; el nombre solo cambia de extensión al convertir.
+        let extension = if formato == &imagen.formato {
+            original
+                .extension()
+                .and_then(|e| e.to_str())
+                .filter(|e| !e.is_empty())
+                .unwrap_or(formato)
+        } else {
+            formato
+        };
+        let destino = carpeta.join(format!("{nombre}.{extension}"));
+        let permisos = fs::metadata(original).map_err(error_io)?.permissions();
         let mut temporal = NamedTempFile::new_in(carpeta).map_err(error_io)?;
         let mut p = parametros(ajustes, &imagen);
         let fuente = fs::read(ruta).map_err(error_io)?;
@@ -179,6 +190,11 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
         };
         temporal.as_file_mut().set_len(0).map_err(error_io)?;
         temporal.write_all(&bytes).map_err(error_io)?;
+        // El temporal nace con 0600: publicar con los permisos del original, también al renombrar.
+        temporal
+            .as_file()
+            .set_permissions(permisos)
+            .map_err(error_io)?;
         temporal.as_file().sync_all().map_err(error_io)?;
         let mut candidato = destino.clone();
         let mut numero = 1;
@@ -195,7 +211,7 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
                     if ajustes.si_existe == "omitir" {
                         return Err("Omitido: el archivo de salida ya existe.".into());
                     }
-                    candidato = carpeta.join(format!("{nombre}_{numero}.{formato}"));
+                    candidato = carpeta.join(format!("{nombre}_{numero}.{extension}"));
                     numero += 1;
                 }
                 Err(e) => return Err(error_io(e)),
