@@ -1,7 +1,8 @@
 import { api, esMock } from './api.js';
+import { crearTitular, crearBarra } from './fluido.js';
 import { aplicarTema, TEMAS } from './tema.js';
 import { formatearPeso } from './nucleo/formato.js';
-import { porcentajeAhorro, resumenLote } from './nucleo/ahorro.js';
+import { porcentajeAhorro, resumenLote, tituloFinal } from './nucleo/ahorro.js';
 import { ajustesPorDefecto, validarAjustes } from './nucleo/ajustes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -11,6 +12,9 @@ const leer = (k) => { try { return localStorage.getItem(k); } catch { return nul
 const radio = (nombre) => document.querySelector(`input[name="${nombre}"]:checked`)?.value;
 const marcar = (nombre, v) => { const r = document.querySelector(`input[name="${nombre}"][value="${v}"]`); if (r) r.checked = true; };
 const num = (id) => { const v = $(id).value.trim(); return v === '' ? null : Number(v); };
+
+const titular = crearTitular('CONVERSOR DE IMAGEN', { max: 64 });
+$('titular').append(titular.el);
 
 // ───── Tema ─────
 let ajusteTema = TEMAS.includes(leer('tema')) ? leer('tema') : 'sistema';
@@ -69,9 +73,11 @@ const el = (tag, clase, texto) => { const e = document.createElement(tag); if (c
 
 function pintarLista() {
   const ul = $('lista');
-  ul.replaceChildren(...estado.archivos.map((f) => {
+  ul.replaceChildren(...estado.archivos.map((f, i) => {
     const r = f.resultado;
-    const li = el('li', 'fila' + (f.enCurso ? ' trabajando' : r ? (r.ok ? ' hecho' : ' fallo') : ''));
+    const li = el('li', 'fila' + (f.enCurso ? ' trabajando' : r ? (r.ok ? ` hecho c${1 + (i % 6)}` : ' fallo') : ''));
+    // Animación de un solo uso (entrada o barrido): pintarLista reconstruye todo y no debe repetirla en cada fila.
+    if (f.anim) { li.classList.add(f.anim); li.style.setProperty('--i', f.orden ?? 0); f.anim = null; }
     const nombre = el('div', 'nombre', f.nombre);
     // Texto, nunca HTML: nombres y errores vienen de Rust.
     if (r && !r.ok) nombre.append(el('small', '', r.error ?? 'Error desconocido.'));
@@ -99,19 +105,36 @@ async function anadir(rutas) {
   const nuevas = rutas.filter((r) => !estado.archivos.some((f) => f.ruta === r));
   try {
     const infos = await api.leerInfo(nuevas);
-    for (const i of infos) if (!estado.archivos.some((f) => f.ruta === i.ruta)) estado.archivos.push({ ...i, resultado: null, enCurso: false });
+    infos.forEach((i, n) => { if (!estado.archivos.some((f) => f.ruta === i.ruta)) estado.archivos.push({ ...i, resultado: null, enCurso: false, anim: 'entra-fila', orden: n }); });
+    if (infos.length) reiniciarResumen();
     const omitidas = nuevas.length - infos.length;
     if (omitidas > 0) mostrarError(`${omitidas} archivo(s) omitidos: no son imágenes compatibles.`);
   } catch (e) { mostrarError(e); }
   pintarLista();
 }
-$('vaciar').addEventListener('click', () => { estado.archivos = []; pintarLista(); $('estado').textContent = 'Listo.'; setProgreso(0); });
+$('vaciar').addEventListener('click', () => { estado.archivos = []; pintarLista(); $('estado').textContent = 'Listo.'; nuevaBarra(); $('pct').textContent = '0%'; reiniciarResumen(); });
 $('anadir').addEventListener('click', async () => { try { await anadir(await api.elegirArchivos()); } catch (e) { mostrarError(e); } });
 
 // ───── Errores y progreso ─────
 function mostrarError(e) { const p = $('error'); p.textContent = typeof e === 'string' ? e : (e?.message ?? 'Error desconocido.'); p.hidden = false; }
 function ocultarError() { $('error').hidden = true; }
-function setProgreso(pct) { $('progreso').firstElementChild.style.width = `${pct}%`; $('progreso').setAttribute('aria-valuenow', String(Math.round(pct))); }
+// Barra de metal líquido (WebGL2; si no hay, la propia crearBarra cae a un relleno CSS). Una nueva por lote:
+// tras terminar() la barra queda «cerrada» y no se puede reabrir.
+let barra = null;
+function nuevaBarra() {
+  barra?.destruir();
+  barra = crearBarra({ alto: 56 });
+  barra.el.setAttribute('role', 'progressbar'); barra.el.setAttribute('aria-label', 'Progreso del lote');
+  barra.el.setAttribute('aria-valuemin', '0'); barra.el.setAttribute('aria-valuemax', '100'); barra.el.setAttribute('aria-valuenow', '0');
+  $('barra').replaceChildren(barra.el);
+}
+function setProgreso(pct, fin = false) {
+  if (fin) barra.terminar(); else barra.fijar(pct / 100);
+  $('pct').textContent = `${Math.round(pct)}%`;
+  barra.el.setAttribute('aria-valuenow', String(Math.round(pct)));
+}
+const PALABRA_INICIO = 'CONVERSOR DE IMAGEN';
+function reiniciarResumen() { $('stats').hidden = true; titular.cambiar(PALABRA_INICIO, { rafagas: false }); }
 function bloquear(on) {
   estado.procesando = on;
   $('cancelar').hidden = !on; $('comprimir').hidden = on;
@@ -132,14 +155,14 @@ $('comprimir').addEventListener('click', async () => {
   estado.idLote = crypto.randomUUID();
   const id = estado.idLote;
   let cancelado = false;
-  bloquear(true); setProgreso(0); $('estado').textContent = `Procesando 0 / ${lote.length}…`;
+  nuevaBarra(); $('stats').hidden = true; titular.cambiar('COMPRIMIENDO', { rafagas: true }); bloquear(true); setProgreso(0); $('estado').textContent = `Procesando 0 / ${lote.length}…`;
   if (lote[0]) lote[0].enCurso = true; pintarLista();
   try {
     api.guardarAjustes(ajustes).catch(() => {}); // persistir es secundario: no bloquea el lote
     quitarProgreso = await api.alProgreso((p) => {
       if (p.id_lote !== id) return;
       const f = lote.find((x) => x.ruta === p.resultado.ruta);
-      if (f) { f.resultado = p.resultado; f.enCurso = false; }
+      if (f) { f.resultado = p.resultado; f.enCurso = false; f.anim = 'barriendo'; f.orden = 0; }
       const sig = lote.find((x) => !x.resultado); if (sig) sig.enCurso = true;
       setProgreso(100 * p.hechos / p.total); $('estado').textContent = `Procesando ${p.hechos} / ${p.total}…`; pintarLista();
     });
@@ -148,10 +171,13 @@ $('comprimir').addEventListener('click', async () => {
     // Respaldo: si algún evento se perdió, el valor devuelto completa los resultados.
     for (const r of resultados) { const f = lote.find((x) => x.ruta === r.ruta); if (f && !f.resultado) f.resultado = r; }
     const s = resumenLote(resultados);
-    setProgreso(cancelado ? 100 * resultados.length / lote.length : 100);
+    // Cancelado: la barra se queda donde iba (no «termina» al 100 %).
+    if (cancelado) setProgreso(100 * resultados.length / lote.length); else setProgreso(100, true);
+    titular.cambiar(tituloFinal(s, cancelado), { rafagas: false });
+    $('s-archivos').textContent = String(s.hechos); $('s-ahorrado').textContent = formatearPeso(s.ahorrados); $('stats').hidden = false;
     $('estado').textContent = `${cancelado ? 'CANCELADO. ' : ''}${s.hechos} comprimidas${s.fallidos ? `, ${s.fallidos} con error` : ''}. Ahorrado: ${formatearPeso(s.ahorrados)}${s.porcentaje === null ? '' : ` (${s.porcentaje}%)`}.`;
   } catch (e) {
-    mostrarError(e); $('estado').textContent = 'El lote ha fallado.';
+    mostrarError(e); $('estado').textContent = 'El lote ha fallado.'; titular.cambiar('FALLÓ', { rafagas: false });
   } finally {
     quitarProgreso?.(); quitarFin?.();
     lote.forEach((f) => { f.enCurso = false; });
@@ -168,6 +194,7 @@ $('cancelar').addEventListener('click', async () => {
   let a = ajustesPorDefecto();
   try { const g = await api.leerAjustes(); if (g) a = g; } catch { /* usa los de por defecto */ }
   pintarFormulario(a);
+  nuevaBarra();
   await pintarTema();
   await api.alSoltar(anadir, (sobre) => $('zona-soltar').classList.toggle('sobre', sobre));
   if (esMock && /demo/.test(location.search)) await anadir(api.demo());

@@ -11,7 +11,7 @@
 <body>
 <div id="app">
   <header class="cabecera">
-    <h1 class="titular">Conversor de imagen</h1>
+    <div id="titular" class="titular-sitio"></div>
     <fieldset class="segmentos" id="tema" aria-label="Tema">
       <label><input type="radio" name="tema" value="claro"><span>Claro</span></label>
       <label><input type="radio" name="tema" value="oscuro"><span>Oscuro</span></label>
@@ -89,8 +89,15 @@
 
   <footer class="pie">
     <div class="progreso-g">
-      <div id="progreso" class="progreso" role="progressbar" aria-label="Progreso del lote" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
-      <p id="estado" class="estado" role="status" aria-live="polite">Listo.</p>
+      <div id="barra"></div>
+      <div class="progreso-pie">
+        <p id="estado" class="estado" role="status" aria-live="polite">Listo.</p>
+        <div class="stats" id="stats" hidden>
+          <div class="stat"><small>Archivos</small><b id="s-archivos">0</b></div>
+          <div class="stat"><small>Ahorrado</small><b id="s-ahorrado">0 B</b></div>
+        </div>
+        <span class="pct" id="pct" aria-hidden="true">0%</span>
+      </div>
     </div>
     <div class="acciones">
       <button type="button" id="comprimir" class="boton" disabled>Comprimir</button>
