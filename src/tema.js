@@ -20,5 +20,6 @@ export function aplicarTema(ajuste, omarchy = null) {
     tema = resolverTema(ajuste, matchMedia('(prefers-color-scheme: dark)').matches);
   }
   raiz.dataset.tema = tema;
+  document.dispatchEvent(new Event('tema-cambiado')); // el titular y la barra (WebGL) releen --tinta
   return tema;
 }

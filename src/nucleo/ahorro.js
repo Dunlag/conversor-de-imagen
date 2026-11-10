@@ -14,3 +14,10 @@ export function resumenLote(resultados) {
   return { hechos, fallidos, bytesAntes, bytesDespues, ahorrados: bytesAntes - bytesDespues,
     porcentaje: porcentajeAhorro(bytesAntes, bytesDespues) };
 }
+
+// Palabra del titular al terminar un lote (Anton: sin acentos raros ni minúsculas).
+export function tituloFinal(resumen, cancelado) {
+  if (cancelado) return 'CANCELADO';
+  if (resumen.hechos === 0) return 'FALLÓ';
+  return resumen.porcentaje > 0 ? `AHORRADO ${resumen.porcentaje}%` : 'SIN AHORRO';
+}
