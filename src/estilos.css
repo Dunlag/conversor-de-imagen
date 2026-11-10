@@ -8,7 +8,7 @@
   --papel: #f2f1ed; --rejilla: rgba(0, 0, 0, .06); --tinta: #0a0a0a; --tinta-suave: #6b6a66;
   --rojo: #ee0f12; --azul: #1f3de0; --amarillo: #ffe81a; --menta: #1ef0a8;
   --magenta: #ff1493; --naranja: #ff5a0f; --verde: #12a14b;
-  --info: #dcdbd6; --progreso-fondo: #fff; --placeholder: #a9a8a3;
+  --fallo: var(--rojo); --info: #dcdbd6; --progreso-fondo: #fff; --placeholder: #a9a8a3;
   --metal-luz: #e9e9ff; --metal-sombra: #8f8fa8; --metal-reflejo: #d6d6ee;
   --glitch-rojo-suave: rgba(255, 0, 60, .45); --glitch-azul-suave: rgba(0, 90, 255, .45);
   --glitch-rojo: rgba(255, 0, 60, .8); --glitch-azul: rgba(0, 90, 255, .8);
@@ -88,7 +88,10 @@ legend, .campo-g > label { padding: 0; font: 600 12px var(--mono); letter-spacin
 .c4 { --c: var(--menta); --texto-color: var(--sobre-menta, var(--sobre-color-claro)); } .c5 { --c: var(--naranja); --texto-color: var(--sobre-naranja, var(--sobre-color-claro)); }
 .c6 { --c: var(--verde); --texto-color: var(--sobre-verde, var(--sobre-color-oscuro)); }
 .fila[class*=" c"] { background: var(--c); color: var(--texto-color); }
-.fila.fallo { --c: var(--rojo); --texto-color: var(--sobre-rojo, var(--sobre-color-claro)); background: var(--c); color: var(--texto-color); }
+/* Error: NO usa c0..c6 ni --c. Rayado diagonal + borde discontinuo + texto «✕ ERROR»: se distingue sin depender del color. */
+.fila.fallo { background: repeating-linear-gradient(135deg, var(--papel) 0 8px, var(--info) 8px 16px); color: var(--tinta); border: 2px dashed var(--fallo); padding: 7px 10px; }
+.fila.fallo .nombre small, .fila.fallo .mudo { opacity: 1; font-weight: 600; color: var(--tinta); }
+.fila.fallo .mudo { letter-spacing: .06em; }
 .fila:hover { outline: 3px solid var(--tinta); outline-offset: -3px; }
 /* Al terminar un archivo: el color barre el fondo oscuro de izquierda a derecha (como .check de sitio-cli). */
 .fila.barriendo { background: linear-gradient(var(--c), var(--c)) left / 100% 100% no-repeat, var(--sobre-color-claro); animation: barrido .5s ease-out backwards; }
