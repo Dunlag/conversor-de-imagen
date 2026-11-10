@@ -1,6 +1,7 @@
 import { api, esMock } from './api.js';
 import { crearTitular, crearBarra } from './fluido.js';
 import { aplicarTema, TEMAS } from './tema.js';
+import { huellaTema } from './tema-puro.js';
 import { formatearPeso } from './nucleo/formato.js';
 import { porcentajeAhorro, resumenLote, tituloFinal } from './nucleo/ahorro.js';
 import { ajustesPorDefecto, validarAjustes } from './nucleo/ajustes.js';
@@ -17,16 +18,28 @@ const titular = crearTitular('CONVERSOR DE IMAGEN', { max: 64 });
 $('titular').append(titular.el);
 
 // ───── Tema ─────
+// Omarchy no avisa de sus cambios (sin watcher en v1) y 'focus' no es fiable en WebKitGTK: se sondea cada ~2 s,
+// solo con el ajuste 'sistema' y la ventana visible, y se repinta SOLO si la huella cambió.
 let ajusteTema = TEMAS.includes(leer('tema')) ? leer('tema') : 'sistema';
+let huella = null;
 async function pintarTema() {
   let omarchy = null;
-  try { omarchy = await api.leerTemaOmarchy(); } catch { /* comando ausente: sistema sigue prefers-color-scheme */ }
+  try { omarchy = await api.leerTemaOmarchy(); } catch { /* comando ausente o fallo: sistema sigue prefers-color-scheme */ }
+  const h = huellaTema(ajusteTema, omarchy, matchMedia('(prefers-color-scheme: dark)').matches);
+  if (h === huella) return;
+  huella = h;
   aplicarTema(ajusteTema, omarchy);
+}
+function sondearTema() {
+  const siguiente = () => setTimeout(sondearTema, 2000); // encadenado: nunca se solapan dos lecturas
+  if (ajusteTema === 'sistema' && !document.hidden) pintarTema().finally(siguiente); else siguiente();
 }
 marcar('tema', ajusteTema);
 document.querySelectorAll('input[name="tema"]').forEach((r) => r.addEventListener('change', () => { ajusteTema = r.value; guardar('tema', r.value); pintarTema(); }));
-addEventListener('focus', pintarTema); // sin watcher en v1: se relee al recuperar el foco
+addEventListener('focus', pintarTema);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pintarTema(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', pintarTema);
+setTimeout(sondearTema, 2000);
 
 // ───── Formulario ↔ Ajustes ─────
 function leerFormulario() {
@@ -173,12 +186,12 @@ $('comprimir').addEventListener('click', async () => {
     for (const r of resultados) { const f = lote.find((x) => x.ruta === r.ruta); if (f && !f.resultado) f.resultado = r; }
     const s = resumenLote(resultados);
     // Cancelado: la barra se queda donde iba (no «termina» al 100 %).
-    if (cancelado) setProgreso(100 * resultados.length / lote.length); else setProgreso(100, true);
+    if (cancelado) { setProgreso(100 * resultados.length / lote.length); barra.detener(); } else setProgreso(100, true);
     titular.cambiar(tituloFinal(s, cancelado), { rafagas: false });
     $('s-archivos').textContent = String(s.hechos); $('s-ahorrado').textContent = formatearPeso(s.ahorrados); $('stats').hidden = false;
     $('estado').textContent = `${cancelado ? 'CANCELADO. ' : ''}${s.hechos} comprimidas${s.fallidos ? `, ${s.fallidos} con error` : ''}. Ahorrado: ${formatearPeso(s.ahorrados)}${s.porcentaje === null ? '' : ` (${s.porcentaje}%)`}.`;
   } catch (e) {
-    mostrarError(e); $('estado').textContent = 'El lote ha fallado.'; titular.cambiar('FALLÓ', { rafagas: false });
+    mostrarError(e); $('estado').textContent = 'El lote ha fallado.'; titular.cambiar('FALLÓ', { rafagas: false }); barra.detener();
   } finally {
     quitarProgreso?.(); quitarFin?.();
     lote.forEach((f) => { f.enCurso = false; });

@@ -93,6 +93,11 @@ export async function crearLienzo(canvas) { // exportada para poder medir el cos
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texturas[1]); gl.uniform1i(texB, 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
+    limpiar() { // pastilla vacía: no se dibuja nada (el borde y el fondo los pone CSS)
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    },
     liberar() {
       texturas.forEach((t) => gl.deleteTexture(t));
       gl.deleteProgram(programa);
@@ -237,7 +242,8 @@ export function crearTitular(texto, { rafagas = false, grande = false, max = 0 }
   function programarRafaga() {
     e.temporizador = setTimeout(() => {
       if (!e.vivo || !e.rafagas) return;
-      if (!e.anim) empezar('rafaga', faseRafaga);
+      // Sin ventana visible/enfocada o con movimiento reducido no se anima (se sigue reprogramando, es barato).
+      if (!e.anim && !document.hidden && document.hasFocus() && !reducido()) empezar('rafaga', faseRafaga);
       programarRafaga();
     }, 1800 + Math.random() * 2800);
   }
@@ -315,7 +321,9 @@ export function crearBarra({ alto = 64 } = {}) {
 
   const e = {
     vivo: true, listo: false, lienzo: null, raf: 0, ratio: Math.min(window.devicePixelRatio || 1, 1.5),
-    t0: performance.now(), ultimo: 0, objetivo: 0, llenado: 0, activo: 1, cierre: 0, splash: 0, terminando: false,
+    t0: performance.now(), ultimo: 0, objetivo: 0, llenado: 0, activo: 0, cierre: 0, splash: 0,
+    // 'lote' = anima; 'fin' = termina lleno (cierre 1); 'parado' = quieto donde estaba (cancelar/fallo). Reposo = parado + vacia, SIN bucle.
+    modo: 'parado', vacia: true,
   };
   const cambiarTema = () => {
     tintaEnCache = null;
@@ -345,6 +353,8 @@ export function crearBarra({ alto = 64 } = {}) {
 
   function pintar(ahora) {
     if (!e.listo || !canvas.width) return;
+    // Vacía = nunca arrancó, o se paró sin progreso (cancelar/fallo al 0 %): pastilla sin metal.
+    if (e.vacia || (e.modo === 'parado' && e.llenado < 0.005 && e.activo < 0.02)) { e.lienzo.limpiar(); return; }
     const t = (ahora - e.t0) / 1000;
     e.lienzo.dibujar({
       rect: [0, 0, canvas.width, canvas.height],
@@ -365,14 +375,13 @@ export function crearBarra({ alto = 64 } = {}) {
     // Suavizado exponencial independiente de los fps: el llenado persigue al objetivo.
     e.llenado += (e.objetivo - e.llenado) * (1 - Math.exp(-dt * 5));
     e.splash *= Math.exp(-dt * 3);
-    if (e.terminando) {
-      e.activo += (0 - e.activo) * (1 - Math.exp(-dt * 4));
-      // Compartir el ritmo con la fuente hace que su hueco se llene mientras se desvanece.
-      e.cierre += (1 - e.cierre) * (1 - Math.exp(-dt * 4));
-    }
+    const meta = { activo: e.modo === 'lote' ? 1 : 0, cierre: e.modo === 'fin' ? 1 : 0 };
+    // Compartir el ritmo hace que la fuente se apague mientras el hueco se llena (fin) o se vacía (parado).
+    e.activo += (meta.activo - e.activo) * (1 - Math.exp(-dt * 4));
+    e.cierre += (meta.cierre - e.cierre) * (1 - Math.exp(-dt * 4));
     pintar(ahora);
-    const quieto = e.terminando && e.cierre > 0.995 && e.activo < 0.01 && Math.abs(e.objetivo - e.llenado) < 0.002 && e.splash < 0.01;
-    if (quieto) { e.activo = 0; e.cierre = 1; e.llenado = e.objetivo; e.ultimo = 0; pintar(ahora); }
+    const quieto = e.modo !== 'lote' && Math.abs(e.cierre - (e.modo === 'fin' ? 1 : 0)) < 0.005 && e.activo < 0.01 && Math.abs(e.objetivo - e.llenado) < 0.002 && e.splash < 0.01;
+    if (quieto) { e.activo = 0; e.cierre = e.modo === 'fin' ? 1 : 0; e.llenado = e.objetivo; e.ultimo = 0; pintar(ahora); }
     else e.raf = requestAnimationFrame(bucle);
   }
   const pedirFrame = () => { if (!e.raf && !reducido()) e.raf = requestAnimationFrame(bucle); };
@@ -386,8 +395,7 @@ export function crearBarra({ alto = 64 } = {}) {
       canvas.dataset.estado = 'ok';
       ro = new ResizeObserver(dimensionar);
       ro.observe(el);
-      dimensionar();
-      pedirFrame();
+      dimensionar(); // un solo fotograma: en reposo no hay bucle; empieza con fijar()
     } catch (err) {
       respaldoCss(err);
       if (relleno) relleno.style.width = ratioRelleno();
@@ -398,6 +406,7 @@ export function crearBarra({ alto = 64 } = {}) {
     el,
     // frac: 0..1. Cada avance provoca una pequeña salpicadura.
     fijar(frac) {
+      e.modo = 'lote'; e.vacia = false; // arranca (o continúa) la animación del lote
       if (frac > e.objetivo) e.splash = 1;
       e.objetivo = Math.min(1, Math.max(0, frac));
       if (relleno) { e.llenado = e.objetivo; relleno.style.width = ratioRelleno(); }
@@ -405,9 +414,17 @@ export function crearBarra({ alto = 64 } = {}) {
       e.ultimo = 0;
       pedirFrame();
     },
+    // Para sin llenar (cancelar o fallo): se apaga la fuente y la barra vuelve a reposo del todo.
+    detener() {
+      e.modo = 'parado';
+      if (relleno) return;
+      if (reducido()) { e.llenado = e.objetivo; e.activo = 0; e.cierre = 0; pintar(performance.now()); }
+      e.ultimo = 0;
+      pedirFrame();
+    },
     terminar() {
       e.objetivo = 1;
-      e.terminando = true;
+      e.modo = 'fin'; e.vacia = false;
       if (relleno) { e.llenado = 1; relleno.style.width = '100%'; }
       if (reducido()) { e.llenado = 1; e.activo = 0; e.cierre = 1; pintar(performance.now()); }
       pedirFrame();
