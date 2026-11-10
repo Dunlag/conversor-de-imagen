@@ -73,9 +73,10 @@ const el = (tag, clase, texto) => { const e = document.createElement(tag); if (c
 
 function pintarLista() {
   const ul = $('lista');
-  ul.replaceChildren(...estado.archivos.map((f, i) => {
+  let buenas = 0; // las filas con error no consumen color: c1..c6 de las buenas no se desplazan
+  ul.replaceChildren(...estado.archivos.map((f) => {
     const r = f.resultado;
-    const li = el('li', 'fila' + (f.enCurso ? ' trabajando' : r ? (r.ok ? ` hecho c${1 + (i % 6)}` : ' fallo') : ''));
+    const li = el('li', 'fila' + (f.enCurso ? ' trabajando' : r ? (r.ok ? ` hecho c${1 + (buenas++ % 6)}` : ' fallo') : ''));
     // Animación de un solo uso (entrada o barrido): pintarLista reconstruye todo y no debe repetirla en cada fila.
     if (f.anim) { li.classList.add(f.anim); li.style.setProperty('--i', f.orden ?? 0); f.anim = null; }
     const nombre = el('div', 'nombre', f.nombre);
@@ -86,7 +87,7 @@ function pintarLista() {
     const peso = r?.ok ? `${formatearPeso(r.peso_antes)} → ${formatearPeso(r.peso_despues)}` : formatearPeso(f.peso);
     const cola = el('div', 'cola');
     const pct = r?.ok ? porcentajeAhorro(r.peso_antes, r.peso_despues) : null;
-    cola.append(pct === null ? el('span', 'mudo', f.enCurso ? '…' : r && !r.ok ? 'Error' : '') : el('span', 'chip', pct >= 0 ? `−${pct}%` : `+${-pct}%`));
+    cola.append(pct === null ? el('span', 'mudo', f.enCurso ? '…' : r && !r.ok ? '✕ Error' : '') : el('span', 'chip', pct >= 0 ? `−${pct}%` : `+${-pct}%`));
     const quitar = el('button', 'quitar', '✕');
     quitar.type = 'button'; quitar.setAttribute('aria-label', `Quitar ${f.nombre}`); quitar.disabled = estado.procesando;
     quitar.addEventListener('click', () => { estado.archivos = estado.archivos.filter((x) => x !== f); pintarLista(); });
@@ -162,7 +163,7 @@ $('comprimir').addEventListener('click', async () => {
     quitarProgreso = await api.alProgreso((p) => {
       if (p.id_lote !== id) return;
       const f = lote.find((x) => x.ruta === p.resultado.ruta);
-      if (f) { f.resultado = p.resultado; f.enCurso = false; f.anim = 'barriendo'; f.orden = 0; }
+      if (f) { f.resultado = p.resultado; f.enCurso = false; f.anim = p.resultado.ok ? 'barriendo' : 'entra-fila'; f.orden = 0; } // el barrido usa --c: el error tiene su propio estilo
       const sig = lote.find((x) => !x.resultado); if (sig) sig.enCurso = true;
       setProgreso(100 * p.hechos / p.total); $('estado').textContent = `Procesando ${p.hechos} / ${p.total}…`; pintarLista();
     });
