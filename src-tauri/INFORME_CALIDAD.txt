@@ -1,0 +1,78 @@
+Investigación de calidad JPEG y correcciones del motor
+
+Conclusión
+La calidad solicitada se aplica correctamente, sin un valor por defecto que la pise.
+No se cambia el mapeo de calidad: Ajustes.calidad -> CSParameters.jpeg.quality ->
+jpeg_set_quality en mozjpeg. Se añaden una prueba de regresión y un ejemplo reproducible.
+La estimación %Q de ImageMagick no recupera la calidad de mozjpeg: incluso devuelve 92
+para una entrada de calidad 50, 50 para calidad 80 y 88 para calidad 95 en esta foto.
+
+Archivo y método
+- Entrada: ~/Downloads/PXL_20261109_192743519.jpg; 3000x4000; 2.892.873 bytes;
+  permisos 0644; calidad estimada original 95; muestreo 2x2,1x1,1x1.
+- SHA256 original: c48bbafa51fe11b4d3cbb0c5c4f1abc558718e3bb62b2df6577c0fcdff94b3c6.
+- libcaesium 0.21.2 y mozjpeg-sys 2.2.3, según Cargo.lock.
+- El /usr/bin/cjpeg instalado es libjpeg-turbo, por lo que NO se utilizó como referencia
+  de mozjpeg: se compiló cjpeg.c de la misma fuente vendorizada de mozjpeg-sys y se
+  enlazó al mismo libmozjpeg62.a que usa el motor (sin cambiar el codificador).
+- Compilación: cc -O2 -I<out>/include -I<vendor> <vendor>/{cjpeg,cdjpeg,rdswitch,
+  rdppm,rdjpeg,rdbmp,rdgif,rdtarga,jcicc}.c <out>/libmozjpeg62.a -lm -o cjpeg-mozjpeg;
+  <vendor> es ~/.cargo/registry/src/*/mozjpeg-sys-2.2.3/vendor y <out> es el directorio
+  src-tauri/target/debug/build/mozjpeg-sys-*/out que contiene ese archivo estático.
+- Referencia: cjpeg-mozjpeg -quality 80 -outfile cjpeg-q80.jpg <original>.
+- Referencia con muestreo equivalente: añadir -sample 2x2.
+- cjpeg copia los segmentos de metadatos de la entrada JPEG; para comparar justamente
+  con conservar_metadatos=false, se eliminan únicamente APP1..APP15 y COM de su salida,
+  conservando intactos el flujo JPEG y sus datos comprimidos (no se recodifica).
+- Peso: bytes reales del archivo; estimación: magick identify -format '%Q';
+  PSNR: primer valor de magick compare -metric PSNR <original> <salida> null:.
+  PSNR calculado sobre RGB decodificado, sin auto-orient ni redimensión, con
+  ImageMagick 7.1.2-34 Q16-HDRI; compare devuelve 1 cuando las imágenes difieren,
+  que es esperado y no indica que la medición haya fallado.
+
+Resultados
+Codificador / calidad pedida             Bytes        %Q    PSNR RGB (dB)  Muestreo
+Original                                2.892.873    95    referencia     4:2:0
+Motor = libcaesium directo / 50            364.987    92    34,6701        4:2:0
+Motor = libcaesium directo / 80            898.710    50    37,9620        4:2:0
+Motor = libcaesium directo / 95          2.486.483    88    46,4881        4:2:0
+cjpeg mozjpeg / 80, con metadatos        1.024.218    50    37,9864        4:2:2
+cjpeg mozjpeg / 80, sin metadatos           920.486    50    37,9864        4:2:2
+cjpeg mozjpeg / 80, 2x2, con metadatos    1.002.228    50    37,9614        4:2:0
+cjpeg mozjpeg / 80, 2x2, sin metadatos      898.496    50    37,9614        4:2:0
+
+El motor y libcaesium directo dan archivos idénticos byte por byte en las tres
+calidades, y las tablas DQT de q80 coinciden byte por byte con las de cjpeg q80.
+Al igualar muestreo y metadatos, la diferencia es de 214 bytes (aprox. 0,024 %) y
+0,0006 dB, evidencia de que la salida observada corresponde a mozjpeg q80.
+El lector JPEG de cjpeg decodifica a RGB y libcaesium solicita YCbCr; sus recorridos
+no son idénticos y no se exige igualdad byte por byte entre ambos programas.
+No hay base para convertir calidad 80 en otro número para satisfacer %Q: empeoraría
+el significado de la calidad pedida y produciría archivos mucho mayores.
+
+Reproducir la comparación del motor sin guardar la foto en el repositorio
+mise exec rust -- cargo run --manifest-path src-tauri/Cargo.toml --example comparar_calidad -- \
+  "$HOME/Downloads/PXL_20261109_192743519.jpg" /tmp/motor-calidad
+El ejemplo genera resultados del motor y de libcaesium directo en calidades 50/80/95,
+comprueba igualdad de bytes y muestra sus rutas; no modifica la entrada.
+
+Correcciones realizadas
+1. Permisos: después de escribir el temporal y antes de sincronizar/publicar,
+   se aplican los permisos del original; la salida real del experimento es 0644.
+   La publicación sigue siendo atómica y conserva su política de no sobrescribir.
+2. Extensión: al no cambiar de formato real se conserva la extensión del original,
+   incluida .jpg, .jpeg o .JPG; al convertir se utiliza la del nuevo formato.
+   El sufijo y el contador de colisiones se combinan con esa misma extensión.
+   Sin extensión original se utiliza el nombre del formato detectado por contenido.
+3. Calidad: no se modifica el mapeo, ya que la comparación demuestra que es correcto.
+
+Verificación final (todas las comprobaciones requeridas con salida 0)
+- cargo test --manifest-path src-tauri/Cargo.toml: 1 prueba IPC + 12 funcionales,
+  13 aprobadas, 0 fallidas; compilación 8,74 s; pruebas funcionales 1,56 s.
+- cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings: sin advertencias,
+  Finished dev profile en 1,26 s.
+- cargo fmt --manifest-path src-tauri/Cargo.toml --check: salida vacía y código 0.
+- Nuevas regresiones: igualdad frente a libcaesium con calidad 40/80/95 y variación
+  entre calidades; permisos 0644/0640/0600 en salida, colisiones y sobrescritura;
+  .jpg/.jpeg/.JPG con sufijo y colisiones, formato jpeg explícito sin conversión,
+  y cambio de extensión al convertir realmente a WebP.

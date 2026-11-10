@@ -257,3 +257,101 @@ fn aplica_metadatos_aunque_el_original_ya_cabe_en_el_objetivo() {
         );
     }
 }
+
+#[test]
+fn conserva_extension_sufijo_y_extension_en_colisiones_sin_conversion() {
+    for extension in ["jpg", "jpeg", "JPG"] {
+        let carpeta = tempfile::tempdir().unwrap();
+        let ruta = carpeta.path().join(format!("foto.{extension}"));
+        fs::copy(fixture("jpg"), &ruta).unwrap();
+        for formato in ["original", "jpeg"] {
+            let mut ajustes = Ajustes {
+                formato: formato.into(),
+                ..Ajustes::default()
+            };
+            ajustes.salida.sufijo = format!("_{formato}");
+            for numero in 0..3 {
+                let resultado = trabajo::procesar_archivo(ruta.to_str().unwrap(), &ajustes);
+                assert!(resultado.ok, "{:?}", resultado.error);
+                let sufijo_colision = if numero == 0 {
+                    String::new()
+                } else {
+                    format!("_{numero}")
+                };
+                assert_eq!(
+                    PathBuf::from(resultado.salida).file_name().unwrap(),
+                    format!("foto_{formato}{sufijo_colision}.{extension}").as_str()
+                );
+            }
+        }
+        let convertido = trabajo::procesar_archivo(
+            ruta.to_str().unwrap(),
+            &Ajustes {
+                formato: "webp".into(),
+                ..Ajustes::default()
+            },
+        );
+        assert!(convertido.ok, "{:?}", convertido.error);
+        assert_eq!(
+            PathBuf::from(convertido.salida).file_name().unwrap(),
+            "foto_min.webp"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn copia_permisos_del_original_en_salida_colisiones_y_sobrescritura() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_carpeta, ruta) = preparar("jpg");
+    for modo in [0o644, 0o640, 0o600] {
+        fs::set_permissions(&ruta, fs::Permissions::from_mode(modo)).unwrap();
+        for _ in 0..2 {
+            let resultado = trabajo::procesar_archivo(&ruta, &Ajustes::default());
+            assert!(resultado.ok, "{:?}", resultado.error);
+            assert_eq!(
+                fs::metadata(resultado.salida).unwrap().permissions().mode() & 0o777,
+                modo
+            );
+        }
+        let mut ajustes = Ajustes {
+            si_existe: "sobrescribir".into(),
+            ..Ajustes::default()
+        };
+        ajustes.salida.sufijo.clear();
+        let resultado = trabajo::procesar_archivo(&ruta, &ajustes);
+        assert!(resultado.ok, "{:?}", resultado.error);
+        assert_eq!(resultado.salida, ruta);
+        assert_eq!(
+            fs::metadata(&ruta).unwrap().permissions().mode() & 0o777,
+            modo
+        );
+    }
+}
+
+#[test]
+fn aplica_calidad_solicitada_igual_que_libcaesium_directo() {
+    let (_carpeta, ruta) = preparar("jpg");
+    let fuente = fs::read(&ruta).unwrap();
+    let mut anteriores = None;
+    for calidad in [40, 80, 95] {
+        let resultado = trabajo::procesar_archivo(
+            &ruta,
+            &Ajustes {
+                calidad,
+                ..Ajustes::default()
+            },
+        );
+        assert!(resultado.ok, "{:?}", resultado.error);
+        let mut parametros = caesium::parameters::CSParameters::new();
+        parametros.jpeg.quality = calidad;
+        parametros.jpeg.preserve_icc = false;
+        let esperados = caesium::compress_in_memory(fuente.clone(), &parametros).unwrap();
+        let obtenidos = fs::read(resultado.salida).unwrap();
+        assert_eq!(obtenidos, esperados, "calidad {calidad}");
+        if let Some(anteriores) = anteriores {
+            assert_ne!(obtenidos, anteriores);
+        }
+        anteriores = Some(obtenidos);
+    }
+}
