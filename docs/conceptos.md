@@ -167,3 +167,47 @@ Ejemplo de contrato (extracto de [api.md](api.md)):
 ```
 
 Si el motor recibe `calidad: 0`, debe **rechazarlo** (la regla "valida rangos en Rust" del contrato). La interfaz puede validar antes para dar mejor respuesta, pero el motor siempre valida.
+
+---
+
+## WebGL2 y SDF
+
+Dos técnicas de la interfaz: la barra de metal líquido y el titular que se funde. Las dos se apoyan en el mismo shader (`src/fluido.frag.glsl`).
+
+### WebGL2
+
+WebGL2 es la API de gráficos del navegador (basada en OpenGL ES 3.0) que permite dibujar en un `<canvas>` con la tarjeta gráfica. El código no pinta píxel a píxel en JavaScript: escribe un **shader**, un programa pequeño que la GPU ejecuta en paralelo para cada píxel.
+
+En este proyecto:
+
+- El **fragment shader** decide el color de cada píxel. Recibe valores fijos llamados **uniforms** (tiempo, progreso, modo) desde JavaScript.
+- Un solo shader sirve a dos componentes; un uniform decide si dibuja la barra o el titular.
+
+```js
+// ilustrativo: el JS fija un uniform y la GPU dibuja el fotograma
+gl.uniform1f(uProgreso, 0.42); // 0..1
+gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+```
+
+Si el navegador no tiene WebGL2, `canvas.getContext('webgl2')` devuelve `null`. El código detecta ese caso y usa la versión en CSS, así que la barra sigue funcionando sin efectos.
+
+### SDF (campo de distancia con signo)
+
+Una imagen normal guarda colores. Un **SDF** guarda, en cada píxel, **a qué distancia está del borde de la letra**, con signo: positivo dentro y negativo fuera (aquí se codifica en el rango 0..1 con 0,5 en el borde).
+
+Por qué sirve para el titular:
+
+- Como el valor varía de forma suave, el shader puede **mezclar** dos palabras: un píxel con valor intermedio queda a medio camino entre las dos letras (el *morph*).
+- Se puede **engordar o deformar** el trazo cambiando el umbral (a qué valor se considera «dentro»), sin perder nitidez a cualquier tamaño. Una imagen escalada se pixela; un SDF no.
+
+```
+valor 0.5  → justo en el borde de la letra
+valor > 0.5 → dentro de la letra
+valor < 0.5 → fuera
+```
+
+En el código, `src/sdf.js` genera el campo a partir del texto (con el algoritmo de Felzenszwalb, el mismo de la librería tiny-sdf) y deja un margen alrededor del texto para guardar la información de «fuera».
+
+Para aprender a reproducirlo: primero dibuja un círculo en un SDF y comprueba que el valor 0,5 cae en el borde; después mezcla dos SDF con `mix(a, b, morph)` y observa cómo se funden.
+
+Relacionado: [decisiones D-012](decisiones.md#d-012--estilo-de-sitio-cli-en-dos-fases).

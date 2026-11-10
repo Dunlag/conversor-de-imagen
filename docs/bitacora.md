@@ -102,3 +102,64 @@ Según el informe de Motor:
 
 - Motor y Frontend están fusionados en `main` (`15ebe2b`). El estado descrito en la entrada anterior (20:43) ya no es el vigente.
 - La bitácora queda cerrada, salvo que se decida documentar la excepción de `dialog` en `api.md` o las verificaciones pendientes.
+
+## 2026-11-10 · Prueba real, hallazgos y estilo (fase 1)
+
+Entradas posteriores a la entrada final. Se basan en el código de `main` (merge `22e6ed8`), en el informe `src-tauri/INFORME_CALIDAD.txt` de Motor y en los commits citados. Las cifras de la prueba real son las que comunicó el coordinador; esta rama no ha vuelto a ejecutar la app.
+
+### 1. Prueba real en Tauri
+
+- Entrada: una foto JPEG de la carpeta Descargas, 3000×4000, 2,89 MB (2.892.873 bytes), sin metadatos EXIF en la salida.
+- Resultado con el motor: **2,89 MB → 898 KB**, reducción de **−68,9 %**. Las dimensiones se mantienen (3000×4000).
+- Esta prueba confirma el flujo de punta a punta, pero no cubre todos los formatos ni los lotes grandes.
+
+### 2. Hallazgos de la prueba y correcciones (Motor, commit `0a9d55c`, fusionado en `826d911`)
+
+**a) Permisos 0600 en la salida.** El fichero temporal se crea con permisos restrictivos (0600) y el archivo final los heredaba. Corrección: tras escribir el temporal y antes de publicarlo, el motor copia los permisos del original. En el experimento, la salida sale con 0644, igual que la entrada. La publicación sigue siendo atómica y no sobrescribe.
+
+**b) Extensión `.jpg` → `.jpeg`.** Al convertir, el motor usaba siempre la extensión del formato de salida y cambiaba `.jpg` por `.jpeg`. Corrección: si el formato no cambia, se conserva la extensión original (`.jpg`, `.jpeg` o `.JPG`); si cambia, se usa la del nuevo formato. El sufijo y el contador de colisiones usan esa misma extensión.
+
+**c) La estimación «q≈50» de ImageMagick era engañosa.** `identify -format '%Q'` estima una calidad a partir de las tablas de cuantización, y no recupera la calidad que pidió mozjpeg. En la misma foto devolvía 92 para una entrada de calidad 50, 50 para calidad 80 y 88 para calidad 95. Verificación:
+
+| Codificador y calidad pedida | Bytes | PSNR RGB (dB) |
+|---|---|---|
+| Motor (= libcaesium directo) / 80 | 898.710 | 37,96 |
+| cjpeg mozjpeg / 80, 2×2, sin metadatos | 898.496 | 37,96 |
+
+- El motor y libcaesium directo dan **archivos idénticos byte a byte** en calidades 50, 80 y 95. Las tablas de cuantización de q80 coinciden con las de cjpeg.
+- La diferencia entre el motor y cjpeg (214 bytes, unas 0,024 %) se explica por el muestreo y los metadatos, no por otro codificador.
+- Decisión: **no se cambia el mapeo de calidad**. Ver [D-011](decisiones.md#d-011--mantener-el-mapeo-de-calidad-tras-comparar-con-mozjpeg).
+
+Se añadieron pruebas de regresión: igualdad frente a libcaesium con calidades 40, 80 y 95; permisos 0644, 0640 y 0600; extensiones `.jpg`, `.jpeg` y `.JPG` con colisiones; y cambio de extensión al convertir de verdad a WebP. Según el informe de Motor, `cargo test` pasa 13 de 13, con clippy y fmt sin avisos. Esta rama no lo ha vuelto a ejecutar.
+
+### 3. Estilo, fase 1 (Frontend, commit `8696418`, fusionado en `22e6ed8`)
+
+Se añade el estilo de sitio-cli en su primera fase:
+
+- **Barra de progreso de metal líquido** en WebGL2 (`src/fluido.js` y `src/fluido.frag.glsl`, un shader portado de spotseek). Si WebGL2 no existe, cae a una versión en CSS.
+- **Titular con campo de distancia (SDF)** (`src/sdf.js`) que se funde entre dos palabras (morph) y tiene una ráfaga de glitch. Las curvas de animación son funciones puras en `src/animacion.js`, con tests en `tests-frontend/animacion.test.js`.
+- **Filas de color** con los colores de identidad `c0`..`c6` en `src/estilos.css`.
+- **Diseño responsive.**
+
+Ver [WebGL2 y SDF](conceptos.md#webgl2-y-sdf) para la explicación de estas dos técnicas. La decisión de dividir el estilo en fases está en [D-012](decisiones.md#d-012--estilo-de-sitio-cli-en-dos-fases).
+
+**Fase 2, pendiente:** panel ASCII, monograma y panel de salud.
+
+### 4. Error mal distinguido del rojo (en corrección)
+
+La fila con error usa el mismo color que la fila `c0`: en `src/estilos.css`, `.c0` y `.error` usan `var(--rojo)`. Por eso un error se confunde con una fila terminada en rojo. El coordinador informa de que está en corrección; esta rama no ha revisado esa corrección.
+
+### 5. Lecciones del proceso
+
+- **`wtype` no entrega Enter ni Escape a los diálogos GTK.** Para pulsar esas teclas en el diálogo de archivos hay que usar otro método, no `wtype`.
+- **`pkill -f` mató la shell del worker.** Un patrón amplio con `pkill -f` puede alcanzar al propio proceso que lo ejecuta. Regla del usuario: matar siempre por PID, nunca con patrones amplios.
+
+### 6. Pendiente
+
+- **Icono real:** la app usa un icono de prueba de 104 bytes (`src-tauri/icons/icon.png`).
+- **`cargo tauri build`:** empaquetado no ejecutado.
+- **Lote real completo:** la prueba cubre una foto, no un lote grande.
+- **Tema de Omarchy:** no probado en un Omarchy real.
+- **Accesibilidad (a11y):** no auditada; el titular animado y el shader necesitan revisión (por ejemplo, respetar movimiento reducido).
+- **Fase 2 del estilo:** panel ASCII, monograma y panel de salud.
+- **Corrección del error en rojo:** en curso.

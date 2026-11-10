@@ -143,3 +143,42 @@ Candidatas que aparecerán al construir el motor y la interfaz (anótalas aquí 
 
 - Cómo se implementa la cancelación de un lote (bandera compartida frente a canal).
 - Plugins de Tauri que se usarán (p. ej. diálogo para elegir carpeta) y sus permisos en capabilities.
+
+---
+
+## D-010 · Salida con los permisos y la extensión del original
+
+- **Fecha:** 2026-11-10 (commit `0a9d55c` en Motor)
+- **Contexto:** la prueba real mostró que la salida tenía permisos 0600 (heredados del fichero temporal) y que `.jpg` cambiaba a `.jpeg` aunque el formato no cambiara.
+- **Opciones:**
+  1. **Dejar los valores por defecto:** permisos del temporal y extensión del formato de salida.
+  2. **Conservar lo del original:** copiar sus permisos y, si el formato no cambia, su extensión.
+- **Trade-off:** la opción 2 necesita un paso extra antes de publicar el fichero. A cambio, la salida se comporta como el original para el usuario: mismo acceso y mismo nombre.
+- **Elegida:** opción 2. La publicación sigue siendo atómica y sin sobrescritura.
+- **Fuente:** `src-tauri/INFORME_CALIDAD.txt`, "Correcciones realizadas" 1 y 2.
+
+---
+
+## D-011 · Mantener el mapeo de calidad tras comparar con mozjpeg
+
+- **Fecha:** 2026-11-10 (commit `0a9d55c` en Motor)
+- **Contexto:** ImageMagick estimaba una calidad distinta de la pedida (50 para una entrada de 80), lo que sugería un mapeo incorrecto.
+- **Opciones:**
+  1. **Cambiar el mapeo** para que `%Q` coincida con la calidad pedida.
+  2. **Mantener el mapeo** y comparar con un codificador de referencia.
+- **Trade-off:** la opción 1 haría los archivos mucho mayores y cambiaría el significado de «calidad 80». La opción 2 exige compilar una referencia; el costo es ese paso de verificación.
+- **Elegida:** opción 2. Se compiló `cjpeg` desde la fuente vendorizada de mozjpeg-sys y se comparó con el motor: q80 da 898.710 bytes frente a 898.496 de cjpeg (2×2, sin metadatos), con PSNR 37,96 dB en ambos.
+- **Fuente:** `src-tauri/INFORME_CALIDAD.txt`; `src-tauri/examples/comparar_calidad.rs`.
+
+---
+
+## D-012 · Estilo de sitio-cli en dos fases
+
+- **Fecha:** 2026-11-10 (commits `8696418` y `22e6ed8`)
+- **Contexto:** la interfaz debe parecerse al estilo de sitio-cli. Ese estilo incluye efectos de WebGL que no todos los navegadores o equipos soportan.
+- **Opciones:**
+  1. **Todo de una vez:** barra, titular, panel ASCII, monograma y panel de salud.
+  2. **Dos fases:** primero la barra de metal líquido, el titular SDF y las filas de color (con fallback CSS); después el panel ASCII, el monograma y el panel de salud.
+- **Trade-off:** dos fases permiten validar primero la parte visual más arriesgada (WebGL2) y tener algo usable antes. Coste: la interfaz queda a medio estilo hasta la fase 2.
+- **Elegida:** opción 2. Si no hay WebGL2, la barra y el titular caen a CSS; nada se rompe.
+- **Fuente:** `src/fluido.js` (cabecera), `src/estilos.css`; bitácora, sección 3.
