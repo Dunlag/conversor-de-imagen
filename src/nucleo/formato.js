@@ -8,3 +8,6 @@ export function formatearPeso(bytes) {
   const texto = i === 0 ? String(valor) : valor.toFixed(valor >= 100 ? 0 : 1).replace('.', ',');
   return `${texto} ${UNIDADES[i]}`;
 }
+
+// Anuncio para el lector de pantalla cuando cambia la lista.
+export const textoLista = (n) => (n === 0 ? 'La lista está vacía.' : n === 1 ? '1 imagen en la lista.' : `${n} imágenes en la lista.`);

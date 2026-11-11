@@ -99,6 +99,9 @@ import { crearEstimador, TOPE } from '../src/nucleo/progreso.js';
 import { dimensionesResultantes, escalaDibujo } from '../src/nucleo/redimension.js';
 import { tiraCalidad } from '../src/nucleo/ascii.js';
 import { parsearCalidad, esCalidadExacta, ajustarCalidad } from '../src/nucleo/calidad.js';
+import { readFileSync } from 'node:fs';
+import { contraste } from '../src/omarchy.js';
+import { textoLista } from '../src/nucleo/formato.js';
 import { puedeSobrescribirOriginales } from '../src/nucleo/sobrescritura.js';
 import { segmentosEncendidos } from '../src/nucleo/medidor.js';
 
@@ -198,4 +201,25 @@ test('puedeSobrescribirOriginales', () => {
   assert.equal(puedeSobrescribirOriginales(a('sobrescribir', '', '/fotos'), ['/otra/x.jpg', '/fotos/y.jpg']), true); // basta uno
   assert.equal(puedeSobrescribirOriginales(a('sobrescribir', '', '/otra'), []), true); // sin archivos: en la duda
   assert.equal(puedeSobrescribirOriginales(a('sobrescribir', '', '/'), ['/x.jpg']), true);
+});
+
+test('textoLista anuncia el número de imágenes', () => {
+  assert.equal(textoLista(0), 'La lista está vacía.');
+  assert.equal(textoLista(1), '1 imagen en la lista.');
+  assert.equal(textoLista(5), '5 imágenes en la lista.');
+});
+
+// Contraste WCAG 1.4.3: el texto de cada acento (c0..c6, error y avisos en rojo) sale de estilos.css y debe llegar a 4,5:1.
+test('contraste de texto sobre cada acento ≥ 4,5:1 (tema claro y oscuro)', () => {
+  const css = readFileSync(new URL('../src/estilos.css', import.meta.url), 'utf8');
+  const raiz = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
+  const v = (n) => new RegExp(`--${n}: (#[0-9a-fA-F]{3,6})`).exec(raiz)?.[1];
+  const normal = (h) => (h.length === 4 ? `#${[...h.slice(1)].map((c) => c + c).join('')}` : h);
+  const texto = (n) => normal(v(`sobre-${n}`) ?? v(['amarillo', 'menta', 'naranja', 'magenta', 'rojo'].includes(n) ? 'sobre-color-claro' : 'sobre-color-oscuro'));
+  const bajos = [];
+  for (const n of ['rojo', 'azul', 'amarillo', 'magenta', 'menta', 'naranja', 'verde']) {
+    const r = contraste(normal(v(n)), texto(n));
+    if (r < 4.5) bajos.push(`${n} ${r.toFixed(2)}`);
+  }
+  assert.deepEqual(bajos, []);
 });

@@ -6,13 +6,14 @@
 :root {
   color-scheme: light;
   --papel: #f2f1ed; --rejilla: rgba(0, 0, 0, .06); --tinta: #0a0a0a; --tinta-suave: #6b6a66;
-  --rojo: #ee0f12; --azul: #1f3de0; --amarillo: #ffe81a; --menta: #1ef0a8;
+  --rojo: #ea0e11; --azul: #1f3de0; --amarillo: #ffe81a; --menta: #1ef0a8;
   --magenta: #ff1493; --naranja: #ff5a0f; --verde: #12a14b;
   --fallo: var(--rojo); --info: #dcdbd6; --progreso-fondo: #fff; --placeholder: #a9a8a3;
   --metal-luz: #e9e9ff; --metal-sombra: #8f8fa8; --metal-reflejo: #d6d6ee;
   --glitch-rojo-suave: rgba(255, 0, 60, .45); --glitch-azul-suave: rgba(0, 90, 255, .45);
   --glitch-rojo: rgba(255, 0, 60, .8); --glitch-azul: rgba(0, 90, 255, .8);
   --sobre-color-claro: #0a0a0a; --sobre-color-oscuro: #f2f1ed;
+  --sobre-rojo: #fff; --sobre-verde: #0a0a0a; /* ≥ 4,5:1 (nucleo.test.js lo comprueba); Omarchy los recalcula con textoSobre */
   --titular: 'Anton', 'Impact', sans-serif; --mono: 'Plex Mono', ui-monospace, monospace;
 }
 :root[data-tema="oscuro"] {
@@ -116,7 +117,7 @@ legend, .campo-g > label { padding: 0; font: 600 12px var(--mono); letter-spacin
 .campo-g { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-top: 2px solid var(--tinta); align-items: flex-start; }
 .campo-g:first-child { border-top: 0; padding-top: 0; }
 .campo-g input[type=number], .campo-g input[type=text] { font: 600 16px var(--mono); background: transparent; color: var(--tinta); border: 0; border-bottom: 3px solid var(--tinta); padding: 6px 2px; width: 100%; text-transform: none; border-radius: 0; }
-.campo-g input[type=number]:focus, .campo-g input[type=text]:focus { border-bottom-color: var(--rojo); outline: none; }
+.campo-g input[type=number]:focus, .campo-g input[type=text]:focus { border-bottom-color: var(--rojo); }
 .campo-g input[type=range] { width: 100%; accent-color: var(--tinta); }
 .check-l { display: flex; gap: 8px; align-items: center; cursor: pointer; font-weight: 600; }
 .check-l input { width: 18px; height: 18px; accent-color: var(--tinta); }
@@ -222,3 +223,7 @@ legend { float: left; width: 100%; } legend + * { clear: both; }
 .vista.confirmar .acciones { justify-content: flex-end; }
 .boton-l.peligro { border-color: var(--rojo); }
 .boton-l.peligro:hover { background: var(--rojo); color: var(--sobre-rojo, var(--sobre-color-claro)); }
+
+/* Accesibilidad: foco visible sobre filas de color y texto secundario legible sobre todos los acentos */
+.fila :focus-visible { outline: 3px solid var(--tinta); box-shadow: 0 0 0 5px var(--papel); }
+.fila[class*=" c"] .nombre small, .fila[class*=" c"] .mudo { opacity: 1; }

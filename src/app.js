@@ -2,7 +2,7 @@ import { api, esMock } from './api.js';
 import { crearTitular, crearBarra } from './fluido.js';
 import { aplicarTema, TEMAS } from './tema.js';
 import { huellaTema } from './tema-puro.js';
-import { formatearPeso } from './nucleo/formato.js';
+import { formatearPeso, textoLista } from './nucleo/formato.js';
 import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado } from './nucleo/ahorro.js';
 import { crearEstimador } from './nucleo/progreso.js';
 import { parsearCalidad, esCalidadExacta, ajustarCalidad } from './nucleo/calidad.js';
@@ -130,13 +130,25 @@ $('elegir-carpeta').addEventListener('click', async () => {
 // ───── Lista ─────
 const el = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto !== undefined) e.textContent = texto; return e; };
 
+// Foco: pintarLista reconstruye las filas y destruiría el elemento enfocado; se recuerda cuál era (fila + botón) y se vuelve a enfocar.
+const focoPerdido = () => { const a = document.activeElement; return !a || a === document.body || a.disabled || !!a.closest('[hidden]'); };
+let ultimoN = 0;
+// «…» solo se ve; el estado «en curso» no puede depender del color: texto para lectores de pantalla.
+function indicador(f, r) {
+  const m = el('span', 'mudo', f.enCurso ? '' : r && !r.ok ? '✕ Error' : '');
+  if (f.enCurso) { const p = el('span', '', '…'); p.setAttribute('aria-hidden', 'true'); m.append(p, el('span', 'sr', 'En curso')); }
+  return m;
+}
 function pintarLista() {
   const ul = $('lista');
+  const act = document.activeElement, filaAct = act?.closest?.('#lista .fila');
+  const foco = filaAct ? { ruta: filaAct.dataset.ruta, quitar: act.classList.contains('quitar') } : null;
   let buenas = 0; // las filas con error no consumen color: c1..c6 de las buenas no se desplazan
   ul.replaceChildren(...estado.archivos.map((f) => {
     const r = f.resultado;
     const ya = !!(r?.ok && r.ya_optimizado); // neutra: no consume color de «hecho» ni cuenta como ahorro
     const li = el('li', 'fila' + (f.enCurso ? ' trabajando' : ya ? ' hecho ya-optimizado' : r ? (r.ok ? ` hecho c${1 + (buenas++ % 6)}` : ' fallo') : ''));
+    li.dataset.ruta = f.ruta;
     // Animación de un solo uso (entrada o barrido): pintarLista reconstruye todo y no debe repetirla en cada fila.
     if (f.anim) { li.classList.add(f.anim); li.style.setProperty('--i', f.orden ?? 0); f.anim = null; }
     const nombre = el('div', 'nombre', f.nombre);
@@ -147,10 +159,17 @@ function pintarLista() {
     const peso = r?.ok && !ya ? `${formatearPeso(r.peso_antes)} → ${formatearPeso(r.peso_despues)}` : formatearPeso(f.peso);
     const cola = el('div', 'cola');
     const pct = r?.ok && !ya ? porcentajeAhorro(r.peso_antes, r.peso_despues) : null;
-    cola.append(ya ? el('span', 'chip-neutro', 'Ya optimizado · sin cambios') : pct === null ? el('span', 'mudo', f.enCurso ? '…' : r && !r.ok ? '✕ Error' : '') : el('span', 'chip', pct >= 0 ? `−${pct}%` : `+${-pct}%`));
+    cola.append(ya ? el('span', 'chip-neutro', 'Ya optimizado · sin cambios') : pct === null ? indicador(f, r) : el('span', 'chip', pct >= 0 ? `−${pct}%` : `+${-pct}%`));
     const quitar = el('button', 'quitar', '✕');
     quitar.type = 'button'; quitar.setAttribute('aria-label', `Quitar ${f.nombre}`); quitar.disabled = estado.procesando;
-    quitar.addEventListener('click', () => { estado.archivos = estado.archivos.filter((x) => x !== f); pintarLista(); });
+    quitar.addEventListener('click', () => {
+      const i = estado.archivos.indexOf(f);
+      estado.archivos = estado.archivos.filter((x) => x !== f);
+      pintarLista();
+      // Foco a la miniatura de la fila que ocupa su lugar, o la anterior, o «Añadir».
+      const vecina = estado.archivos[i] ?? estado.archivos[i - 1];
+      (vecina && [...document.querySelectorAll('.mini')].find((b) => b.dataset.ruta === vecina.ruta) || $('anadir')).focus();
+    });
     cola.append(quitar);
     const mini = el('button', 'mini'); mini.type = 'button'; mini.dataset.ruta = f.ruta;
     mini.setAttribute('aria-label', `Vista previa de ${f.nombre}`); mini.addEventListener('click', () => abrirVista(f, mini));
@@ -164,6 +183,13 @@ function pintarLista() {
   $('vacio').hidden = hay; $('vaciar').hidden = !hay || estado.procesando;
   $('comprimir').disabled = !hay || estado.procesando;
   actualizarEfectos(); // la primera imagen puede haber cambiado
+  if (foco) { // re-enfocar lo que tenía el foco (el botón quitar está deshabilitado durante el lote: entonces, la miniatura)
+    const li = [...ul.children].find((x) => x.dataset.ruta === foco.ruta);
+    const b = li && (foco.quitar && !estado.procesando ? li.querySelector('.quitar') : li.querySelector('.mini'));
+    b?.focus();
+  }
+  // Añadir/quitar se anuncia (4.1.3); no durante el lote ni si el número no cambió (no pisar el resumen final).
+  if (!estado.procesando && estado.archivos.length !== ultimoN) { ultimoN = estado.archivos.length; $('estado').textContent = textoLista(ultimoN); }
 }
 
 async function anadir(rutas) {
@@ -249,9 +275,12 @@ function reiniciarResumen() { $('stats').hidden = true; titular.cambiar(PALABRA_
 function bloquear(on) {
   estado.procesando = on;
   $('cancelar').hidden = !on; $('comprimir').hidden = on;
+  if (on) $('cancelar').disabled = false; // un lote anterior cancelado lo dejó deshabilitado
   $('ajustes').querySelectorAll('input, button').forEach((c) => { c.disabled = on; });
   if (!on) actualizarFormulario();
   pintarLista();
+  // El botón pulsado acaba de ocultarse: el foco pasa al siguiente (solo si se perdió; no se roba a otro control).
+  if (focoPerdido()) ($(on ? 'cancelar' : 'comprimir').disabled ? $('anadir') : $(on ? 'cancelar' : 'comprimir')).focus();
 }
 
 // ───── Confirmación de sobrescritura (<dialog> modal, mismo patrón que la vista previa) ─────
