@@ -189,7 +189,7 @@ Candidatas que aparecerán al construir el motor y la interfaz (anótalas aquí 
 ## D-013 · Archivos que crecen al comprimir: `ya_optimizado`
 
 - **Fecha:** 2026-11-11
-- **Estado:** decidida y documentada en [api.md](api.md) (commit `94f0b1a`). La implementación en el motor aún no existe: `ya_optimizado` no aparece en `src-tauri/src/` ni en las ramas Motor y Frontend.
+- **Estado:** decidida y documentada en [api.md](api.md) (commit `94f0b1a`). Implementada en `main` (commit `ce52b34`, motor; `a0a5ed8`, interfaz).
 - **Contexto:** en el lote real de [INFORME_LOTES.txt](../src-tauri/INFORME_LOTES.txt), `degradado.png` (1600×900) pasó de 12.836 a 14.114 bytes con el preset `comprimir80`: un **−9,96 %** de «ahorro». Se repitió igual en la segunda pasada. No hubo error ni sobrescritura, pero el usuario recibía un archivo más grande que el original.
 - **Causa probable (hipótesis, no medida):** en PNG, `libcaesium` reduce la imagen a una paleta de hasta 256 colores con `imagequant` (`src/png.rs`, función `lossy`). El **tramado** (dithering) de `imagequant` 4.4.1 está activo por defecto (nivel 1,0 en `src/quant.rs`), y `libcaesium` no lo cambia. En un degradado liso, el tramado reparte el error de cuantización en un patrón de puntos. Ese patrón tiene más entropía que las bandas lisas del original, y el deflate de PNG lo comprime peor. Sería una cuestión de la **cuantización combinada con el tramado** y no de la calidad pedida.
   - **Verificación pendiente:** repetir el caso con el tramado a 0 (o con una paleta menor) y medir bytes y PSNR. Hasta entonces, esto es una explicación plausible, no un hecho comprobado.
@@ -209,7 +209,7 @@ Candidatas que aparecerán al construir el motor y la interfaz (anótalas aquí 
 ## D-014 · Miniaturas como data URL generadas en Rust
 
 - **Fecha:** 2026-11-11
-- **Estado:** decidida y documentada en [api.md](api.md) (comando `miniatura`, commit `94f0b1a`). Pendiente de implementar en el motor.
+- **Estado:** decidida y documentada en [api.md](api.md) (comando `miniatura`, commit `94f0b1a`). Implementada en `main` (commit `ce52b34`, motor; `a0a5ed8`, interfaz perezosa).
 - **Contexto:** la lista y la vista grande deben mostrar la imagen, no solo su nombre. Una foto de 3000×4000 pesa varios MB y, si la interfaz la carga tal cual, el navegador tiene que decodificarla entera para dibujar un cuadro de 96 píxeles.
 - **Opciones:**
   1. **Protocolo de ficheros de Tauri** (`asset:`): la interfaz pide la ruta del archivo original y el navegador la carga. Requiere activar el *asset protocol* con un ámbito de rutas en `tauri.conf.json` y abrir `img-src` en la CSP hacia `asset:`/`http://asset.localhost`.
@@ -240,3 +240,69 @@ Candidatas que aparecerán al construir el motor y la interfaz (anótalas aquí 
 - **Trade-off:** B es más literal que A y menos abstracta. Su riesgo es que dé la idea de «cambiar el tamaño» y no de «comprimir el peso»; por eso la explicación del icono debe decirlo.
 - **Nota:** el texto anterior no recoge una razón explícita del coordinador para elegir B. La razón de arriba es una lectura de los diseños y debe confirmarse.
 - **Fuente:** `docs/iconos/*.svg`, `docs/iconos/hoja.png`; commit `f24efe6`.
+
+---
+
+## D-016 · Auditoría de seguridad del 2026-11-11
+
+- **Fecha:** 2026-11-11
+- **Estado:** auditoría de lectura del código de `main` (merge `d3b5497`). No se han ejecutado ataques ni pruebas de carga. Modelo de amenazas en [seguridad.md](seguridad.md).
+- **Contexto:** la app lee ficheros que elige el usuario y los procesa con código nativo (libcaesium, `image`, libwebp). Una imagen manipulada puede pedir mucha memoria, y la interfaz (un webview) puede llamar a cualquier comando de Rust.
+
+### Hallazgos y estado
+
+| # | Hallazgo | Estado | Confirmado con prueba |
+|---|---|---|---|
+| 1 | **Sin tope de dimensiones en la ruta de compresión.** `info` lee el ancho y el alto de la cabecera sin límite. `procesar_archivo` lee el fichero entero con `fs::read` y libcaesium (lodepng, mozjpeg) lo decodifica sin límite. Una cabecera PNG de 30 000 × 30 000 píxeles pide unos 3,6 GB en RGBA. | **Pendiente.** El contrato lo fija en 100 MP ([D-017](#d-017--tope-de-100-megapíxeles-y-solo-archivos-normales)), pero el código no lo aplica todavía. | **No.** Riesgo deducido de la lectura, sin confirmar con una prueba de memoria. |
+| 2 | **Archivos no normales.** `info` y `procesar_archivo` aceptan cualquier ruta. Abrir una tubería con nombre (FIFO) sin escritor puede bloquear la apertura, y un directorio o un dispositivo no es una imagen válida. | **Pendiente.** El contrato dice «solo archivos normales»; el código no lo comprueba. | **No.** Deducido del código; no reproducido. |
+| 3 | **Rutas arbitrarias por IPC.** Cualquier cadena que llegue a `leer_info`, `procesar_lote` o `miniatura` se usa como ruta. Lo mismo con `salida.carpeta`: se crea y se escribe en cualquier carpeta. | **Riesgo de diseño aceptado**, con controles compensatorios (abajo). Pendiente: una lista de rutas permitidas. | — |
+| 4 | **CSP incompleta.** `base-uri` y `form-action` no están definidas; `default-src` no las cubre. | **Pendiente.** Añadir `base-uri 'none'; form-action 'none'` en `tauri.conf.json` y en el `<meta>` de `src/index.html`, que deben coincidir. | — |
+| 5 | **Dependencias sin `cargo audit`.** `cargo-audit` no está instalado en esta máquina; no hay revisión automática de avisos de `Cargo.lock`. | **Pendiente.** | — |
+| 6 | **libwebp-sys 0.9.5.** La tabla `kTableSize` de `vendor/src/dec/vp8l_dec.c` tiene los valores corregidos (`FIXED_TABLE_SIZE + n`), que es la zona del aviso de desbordamiento en el decodificador de WebP sin pérdida. El brief indica que está parcheada. | **Revisado en el código.** No he comparado la versión embebida con el changelog de libwebp. | No. |
+| 7 | **Entrada manipulada en `tamano_objetivo` y `sufijo`.** `sufijo` no admite barras (`validar`, `tipos.rs`). Esto impide escapar de la carpeta de salida. | **Corregido** antes de la auditoría; se cita como control. | Pruebas del motor. |
+
+### Controles que sí existen
+
+- `Ajustes` se valida en Rust (D-005), tanto al recibirlo como al leer `ajustes.json`.
+- Nunca se sobrescribe el original; la publicación usa `persist_noclobber` (D-006 y [conceptos](conceptos.md#toctou-noclobber-y-escritura-atómica)).
+- El formato se detecta por contenido, no por extensión.
+- La miniatura usa `ImageReader::decode` del crate `image` 0.25.10, que aplica un límite de asignación de 512 MiB por defecto (`io/limits.rs` de la dependencia). Es un control real para la miniatura, pero no se ha probado con una imagen grande.
+- La CSP impide scripts y contenido remotos: `script-src 'self'`, `img-src 'self' data:`, y el paquete de la app se sirve desde `../src`, sin URL remota.
+- Las capacidades son mínimas: `core:default` y `dialog:allow-open`.
+
+### Por qué se acepta el hallazgo 3
+
+- La app es local: el webview solo carga su propio paquete y no hay contenido remoto (ver [conceptos](conceptos.md#por-qué-un-webview-es-frontera-de-confianza)).
+- En el flujo normal, las rutas salen de un diálogo del sistema que elige el usuario.
+- Un atacante que ejecute JS en el webview ya tiene el control de la sesión; restringir rutas reduce el daño, pero no evita que use el propio flujo de la app.
+- Lo que sí queda: una lista de rutas que el motor haya recibido del diálogo, y rechazar el resto. Es el paso siguiente para cerrarlo.
+
+### Qué se arregla y qué queda
+
+- **Hecho:** validación de `sufijo`, noclobber, permisos del original (D-010), límite de la miniatura de `image`, CSP base.
+- **Pendiente, en orden de prioridad:**
+  1. Tope de 100 MP y solo archivos normales (D-017), en el motor y antes de decodificar.
+  2. `cargo audit` sobre `Cargo.lock`, y comprobar la versión de libwebp embebida.
+  3. CSP con `base-uri` y `form-action`.
+  4. Lista de rutas permitidas por el diálogo.
+  5. Prueba de memoria con una cabecera PNG inflada, para confirmar o descartar el hallazgo 1.
+- **Fuente:** lectura de `src-tauri/src/trabajo.rs`, `lib.rs`, `tipos.rs`, `ajustes.rs`; `src-tauri/tauri.conf.json`; `src-tauri/capabilities/default.json`; `docs/api.md` (d3b5497); `Cargo.lock`.
+
+---
+
+## D-017 · Tope de 100 megapíxeles y solo archivos normales
+
+- **Fecha:** 2026-11-11
+- **Estado:** decidida y documentada en [api.md](api.md) (commit `d3b5497`). **Pendiente en el motor:** `LIMITE_PIXELES` no aparece en `src-tauri/src/`.
+- **Contexto:** la [auditoría D-016](#d-016--auditoría-de-seguridad-del-2026-11-11) encontró que la compresión decodifica la imagen entera sin límite, y que se pueden abrir rutas que no son ficheros.
+- **Opciones:**
+  1. **Sin límite** (estado actual). Es lo más simple, pero una cabecera inflada agota la memoria.
+  2. **Límite por bytes del fichero.** Es fácil de medir, pero no protege: un PNG de pocos KB con zonas lisas puede declarar muchos píxeles.
+  3. **Límite por píxeles declarados (`ancho × alto`), comprobado antes de decodificar.** Las dimensiones salen de la cabecera, sin decodificar nada.
+  4. **Límite por memoria** calculado a partir del formato. Más preciso, pero más código y más casos.
+- **Elegida:** opción 3, con un tope de **100 megapíxeles**. Un mapa RGBA de 100 MP ocupa unos 400 MB, y la decodificación y las copias pueden multiplicarlo. El número es una elección de diseño, no una medida; cubre cámaras de 50-60 MP con margen.
+- **Solo archivos normales:** antes de abrir, comprobar que la ruta es un fichero normal (`is_file`, que sigue los enlaces simbólicos a ficheros). Se rechazan directorios, tuberías y dispositivos.
+- **Comportamiento** (según `api.md`): `leer_info` omite la imagen; `procesar_lote` y `miniatura` devuelven un error en español.
+- **Trade-off:** la comprobación de la cabecera no detecta todos los formatos que fingen dimensiones; a cambio, es barata y ocurre antes de reservar memoria. Coste: un número mal elegido rechaza imágenes válidas, por eso el tope debe revisarse con una medida real.
+- **Pendiente:** implementar en `trabajo::info` y en la entrada de `procesar_archivo`, con una prueba que use una cabecera PNG inflada.
+- **Fuente:** `docs/api.md` (líneas de Reglas, d3b5497); [D-016](#d-016--auditoría-de-seguridad-del-2026-11-11).

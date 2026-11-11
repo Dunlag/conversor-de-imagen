@@ -300,3 +300,74 @@ function atrapar(dialogo) {
 El elemento `<dialog>` con `showModal()` ya hace parte de este trabajo en los navegadores modernos (bloquea el resto y gestiona el foco). Conviene usarlo antes que escribir el código a mano, y comprobar con teclado que el foco no escapa.
 
 **Estado en el proyecto:** no hay modales en `src/index.html` ni en `src/app.js`. Los diálogos del sistema (elegir archivos y carpeta) los muestra el propio sistema operativo a través del plugin `dialog` y no entran en este caso. El focus trap se aplicará si aparece un diálogo propio.
+
+---
+
+## Bomba de descompresión
+
+Una **bomba de descompresión** es un fichero pequeño que, al decodificarse, ocupa muchísima memoria. Funciona porque los formatos comprimidos reducen mucho las zonas uniformes: un PNG de un color liso ocupa casi nada en disco, pero al decodificarse cada píxel necesita sus bytes.
+
+El cálculo que hay que hacer es **antes** de decodificar:
+
+```
+memoria ≈ ancho × alto × bytes_por_píxel
+30 000 × 30 000 × 4 (RGBA) = 3.600.000.000 bytes ≈ 3,6 GB
+```
+
+Ese tamaño sale de la **cabecera** de la imagen, que se lee en unos pocos bytes. Por eso la defensa habitual es:
+
+1. Leer solo las dimensiones (lo hace `info` con el crate `image`).
+2. Rechazar lo que supere un tope (en este proyecto, 100 megapíxeles; ver [D-017](decisiones.md#d-017--tope-de-100-megapíxeles-y-solo-archivos-normales)).
+3. Solo después decodificar.
+
+Ojo con dos errores habituales:
+
+- **Limitar por el tamaño del fichero** no basta: un fichero de pocos KB puede declarar muchos píxeles.
+- **Confiar en la cabecera sin más**: el número de la cabecera es lo que dice el archivo, no lo que de verdad contiene. Por eso conviene que el decodificador también tenga un límite de memoria (el crate `image` aplica 512 MiB por defecto en `ImageReader::decode`).
+
+En este proyecto, el hallazgo 1 de [D-016](decisiones.md#d-016--auditoría-de-seguridad-del-2026-11-11) es justo esto: la compresión decodifica sin tope todavía.
+
+---
+
+## TOCTOU, noclobber y escritura atómica
+
+**TOCTOU** (*time of check to time of use*) es una carrera: se comprueba algo, se espera, y se usa el resultado cuando ya ha cambiado.
+
+Ejemplo del proyecto. Se mira el destino (`¿existe foto_min.jpg?`) y después se escribe. Entre las dos cosas, otro proceso puede crear ese archivo (o un enlace simbólico que apunte a `~/.bashrc`). Si el código escribe a ciegas, pisa el fichero ajeno.
+
+Tres técnicas que lo evitan:
+
+1. **Escritura atómica:** se escribe en un fichero temporal en la **misma carpeta** y, al final, se publica con un solo paso. Nadie ve un archivo a medias. La misma carpeta hace que el paso sea un renombrado dentro del mismo sistema de ficheros.
+2. **Noclobber** (no pisar): publicar **fallando si el nombre ya existe**, en lugar de comprobarlo antes. Así no hay ventana entre comprobar y escribir.
+3. **Enlaces simbólicos:** con noclobber, un enlace que ya esté en el destino hace fallar la publicación; no se sigue ni se sobrescribe.
+
+En el código (`src-tauri/src/trabajo.rs`):
+
+```rust
+// Publica el temporal solo si el destino no existe.
+match temporal.persist_noclobber(&candidato) {
+    Ok(_) => break,
+    Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => { /* prueba _1, _2... */ }
+    Err(e) => return Err(error_io(e)),
+}
+```
+
+Qué hace `tempfile` 3.23.0 por debajo, en Linux: usa `renameat2` con `RENAME_NOREPLACE`, que falla si el nombre existe. Si el kernel o el sistema de ficheros no lo soportan, usa `hard_link` (que también falla si el nombre existe) y después borra el temporal. Esto está en `file/imp/unix.rs` de la dependencia.
+
+El caso `si_existe: "sobrescribir"` usa `persist` (renombrado sin comprobación). Es **a propósito**: el usuario lo pide de forma explícita (D-006).
+
+Un límite que conviene conocer: `info` y el procesado abren el fichero **dos veces**. Entre una lectura y otra, el archivo puede cambiar. El efecto aquí es que las dimensiones leídas no coinciden con los bytes procesados, no una corrupción de memoria, porque libcaesium vuelve a validar los datos.
+
+---
+
+## Por qué un webview es frontera de confianza
+
+Tauri ejecuta la interfaz (HTML, CSS y JS) en un **webview**, un navegador empotrado. El código Rust y ese JS son procesos del mismo programa, pero **no tienen la misma confianza**:
+
+- El JS **llama** a Rust con `invoke`. Cualquier código que se ejecute en el webview puede llamar a cualquier comando y pasarle cualquier argumento.
+- Por tanto, Rust **no puede confiar en lo que le llega**: valida rangos (`Ajustes::validar`), formatos (por contenido) y destinos. Es el criterio de D-005.
+- La CSP reduce la probabilidad de que alguien meta código en el webview: `script-src 'self'` impide scripts externos y en línea. Pero la CSP **no sustituye** a la validación en Rust.
+
+Lo que el webview sí tiene de confiable en esta app: su contenido se sirve del propio paquete (`frontendDist: ../src`) y no carga nada remoto. Eso hace que el riesgo sea bajo, no nulo. Si un fallo permitiera ejecutar JS ajeno, ese JS podría llamar a los comandos con rutas que el usuario nunca eligió (hallazgo 3 de [D-016](decisiones.md#d-016--auditoría-de-seguridad-del-2026-11-11)).
+
+Regla práctica: **toda entrada que llega por `invoke` se trata como si viniera de un usuario hostil**, aunque la interfaz sea de confianza. Ver el modelo completo en [seguridad.md](seguridad.md).
