@@ -1,10 +1,11 @@
 use crate::tipos::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use caesium::{SupportedFileTypes, parameters::CSParameters};
 use image::{ImageFormat, ImageReader};
 use rayon::prelude::*;
 use std::{
     fs,
-    io::Write,
+    io::{Cursor, Write},
     path::Path,
     sync::{
         Mutex,
@@ -53,6 +54,54 @@ pub fn info(ruta: &str) -> Result<InfoImagen, String> {
     })
 }
 
+/// Genera la vista previa en memoria, sin modificar el archivo de entrada.
+pub fn miniatura(ruta: &str, lado: u32) -> Result<String, String> {
+    let lado = lado.clamp(32, 1600);
+    let imagen = ImageReader::open(ruta)
+        .map_err(error_io)?
+        .with_guessed_format()
+        .map_err(error_io)?
+        .decode()
+        .map_err(|_| "El archivo no es una imagen válida o su formato no está soportado.")?;
+    let mayor = imagen.width().max(imagen.height());
+    let escala = |dimension: u32| {
+        ((u64::from(dimension) * u64::from(lado) + u64::from(mayor) / 2) / u64::from(mayor)).max(1)
+            as u32
+    };
+    let dimensiones = (escala(imagen.width()), escala(imagen.height()));
+    // La reducción entera evita filtrar millones de píxeles con Triangle en fotos enormes.
+    let imagen = if imagen.width().max(imagen.height()) > lado * 2 {
+        imagen.thumbnail(lado * 2, lado * 2)
+    } else {
+        imagen
+    };
+    let imagen = if imagen.width().max(imagen.height()) > lado {
+        imagen.resize_exact(
+            dimensiones.0,
+            dimensiones.1,
+            image::imageops::FilterType::Triangle,
+        )
+    } else {
+        imagen
+    };
+    let mut bytes = Cursor::new(Vec::new());
+    let mime = if imagen.color().has_alpha() {
+        imagen
+            .write_to(&mut bytes, ImageFormat::Png)
+            .map_err(|e| format!("No se pudo generar la miniatura: {e}"))?;
+        "image/png"
+    } else {
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 80)
+            .encode_image(&imagen.to_rgb8())
+            .map_err(|e| format!("No se pudo generar la miniatura: {e}"))?;
+        "image/jpeg"
+    };
+    Ok(format!(
+        "data:{mime};base64,{}",
+        STANDARD.encode(bytes.into_inner())
+    ))
+}
+
 fn parametros(ajustes: &Ajustes, imagen: &InfoImagen) -> CSParameters {
     let mut p = CSParameters::new();
     p.jpeg.quality = ajustes.calidad;
@@ -97,11 +146,12 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
         ruta: ruta.into(),
         salida: String::new(),
         ok: false,
+        ya_optimizado: false,
         peso_antes: fs::metadata(ruta).map_or(0, |m| m.len()),
         peso_despues: 0,
         error: None,
     };
-    let operacion = || -> Result<(String, u64), String> {
+    let operacion = || -> Result<(String, u64, bool), String> {
         ajustes.validar()?;
         let imagen = info(ruta)?;
         let formato = if ajustes.formato == "original" {
@@ -188,6 +238,13 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
             caesium::compress_in_memory(fuente, &p)
                 .map_err(|e| format!("No se pudo comprimir la imagen: {e}"))?
         };
+        if formato == &imagen.formato
+            && matches!(ajustes.redimension, Redimension::Ninguna)
+            && bytes.len() as u64 > imagen.peso
+        {
+            // NamedTempFile elimina cualquier salida provisional al salir de este ámbito.
+            return Ok((ruta.into(), imagen.peso, true));
+        }
         temporal.as_file_mut().set_len(0).map_err(error_io)?;
         temporal.write_all(&bytes).map_err(error_io)?;
         // El temporal nace con 0600: publicar con los permisos del original, también al renombrar.
@@ -217,10 +274,15 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
                 Err(e) => return Err(error_io(e)),
             }
         }
-        Ok((candidato.to_string_lossy().into(), bytes.len() as u64))
+        Ok((
+            candidato.to_string_lossy().into(),
+            bytes.len() as u64,
+            false,
+        ))
     };
     match operacion() {
-        Ok((salida, peso)) => {
+        Ok((salida, peso, ya_optimizado)) => {
+            resultado.ya_optimizado = ya_optimizado;
             resultado.salida = salida;
             resultado.peso_despues = peso;
             resultado.ok = true;

@@ -1,0 +1,49 @@
+Validación MOTOR — 2026-11-11
+Base incorporada: main, 94f0b1a (fast-forward).
+
+Cambios:
+- ResultadoArchivo serializa ya_optimizado (false salvo descarte por mayor peso).
+- Mismo formato y ninguna redimensión: resultado mayor conserva el original,
+  elimina el temporal y devuelve pesos iguales; lote:fin cuenta ahorro cero.
+- Conversión o redimensión: se publica incluso si aumenta el peso.
+- miniatura se registra como comando async y ejecuta el trabajo en spawn_blocking.
+  Detecta por contenido, limita lado a 32..1600, no amplía, mantiene proporción,
+  genera JPEG calidad 80 o PNG con alfa y devuelve errores en español.
+- Reducción entera preliminar y Triangle final con dimensiones calculadas sobre
+  el original para evitar errores acumulados de redondeo.
+- Optimización selectiva de image/png/fdeflate/zune-jpeg en perfil dev para que
+  las vistas previas tampoco tarden varios segundos durante tauri dev.
+- No hacen falta permisos nuevos para el comando de aplicación.
+
+Comprobaciones (exit 0):
+$ cargo test --manifest-path src-tauri/Cargo.toml --offline --locked
+pruebas_ipc::invoke_acepta_camel_case_y_emite_eventos_del_contrato ... ok
+  Verifica invoke miniatura y lote:fin con ya_optimizado y pesos iguales.
+test result: ok. 1 passed; 0 failed; finished in 0.04s
+motor.rs: test result: ok. 16 passed; 0 failed; finished in 3.20s
+  Incluye degradado JPEG generado en el test, formatos original/jpeg,
+  conversión PNG y redimensión que aumentan peso, limpieza de temporales,
+  URL base64 decodificable, MIME real, límites, proporción, ausencia de
+  ampliación, alfa y rechazo de texto/PNG truncado.
+Doc-tests: 0 failed.
+$ cargo clippy --manifest-path src-tauri/Cargo.toml --offline --locked --all-targets -- -D warnings
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 31s
+$ cargo fmt --manifest-path src-tauri/Cargo.toml --check
+Sin salida; exit 0.
+
+Medición real: grande.png, scratchpad/lote/, 3000 x 2000, 31 295 808 bytes.
+$ cargo run --manifest-path src-tauri/Cargo.toml --locked --offline --example miniatura -- <ruta a grande.png>
+Perfil dev con las optimizaciones selectivas indicadas; tiempos de la función
+completa (abrir, decodificar, reducir, codificar y base64), sin compilación.
+Cada intento vuelve a abrir y decodificar el archivo; no hay caché de miniaturas.
+La caché de lectura del sistema puede estar caliente.
+lado=96, intento=1: 466.5 ms, 3231 caracteres
+lado=96, intento=2: 434.9 ms, 3231 caracteres
+lado=96, intento=3: 419.9 ms, 3231 caracteres
+lado=1200, intento=1: 911.7 ms, 221103 caracteres
+lado=1200, intento=2: 900.1 ms, 221103 caracteres
+lado=1200, intento=3: 841.0 ms, 221103 caracteres
+Antes de optimizar dependencias en dev: 2764.8–3928.4 ms para lado 96 y
+5669.5–7206.8 ms para lado 1200 (mismo algoritmo, mismo archivo).
+
+La aplicación del usuario no se cerró ni se reinició.

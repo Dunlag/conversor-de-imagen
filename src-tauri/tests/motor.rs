@@ -355,3 +355,146 @@ fn aplica_calidad_solicitada_igual_que_libcaesium_directo() {
         anteriores = Some(obtenidos);
     }
 }
+
+fn degradado_jpeg() -> (tempfile::TempDir, String) {
+    let carpeta = tempfile::tempdir().unwrap();
+    let ruta = carpeta.path().join("degradado.jpg");
+    let imagen = image::RgbImage::from_fn(256, 128, |x, y| {
+        image::Rgb([x as u8, (x / 2 + y) as u8, (x * y) as u8])
+    });
+    image::codecs::jpeg::JpegEncoder::new_with_quality(fs::File::create(&ruta).unwrap(), 20)
+        .encode_image(&imagen)
+        .unwrap();
+    (carpeta, ruta.to_string_lossy().into())
+}
+
+#[test]
+fn ya_optimizado_conserva_degradado_y_no_publica_temporales() {
+    let (carpeta, ruta) = degradado_jpeg();
+    let original = fs::read(&ruta).unwrap();
+    for formato in ["original", "jpeg"] {
+        let resultado = trabajo::procesar_archivo(
+            &ruta,
+            &Ajustes {
+                formato: formato.into(),
+                calidad: 100,
+                ..Ajustes::default()
+            },
+        );
+        assert!(resultado.ok, "{resultado:?}");
+        assert!(resultado.ya_optimizado, "{resultado:?}");
+        assert_eq!(resultado.salida, ruta);
+        assert_eq!(resultado.peso_antes, resultado.peso_despues);
+        assert_eq!(fs::read(&ruta).unwrap(), original);
+        assert_eq!(fs::read_dir(carpeta.path()).unwrap().count(), 1);
+        assert_eq!(
+            serde_json::to_value(resultado).unwrap()["ya_optimizado"],
+            true
+        );
+    }
+    let resultados = trabajo::lote(
+        &[ruta],
+        &Ajustes {
+            calidad: 100,
+            ..Ajustes::default()
+        },
+        &AtomicBool::new(false),
+        |_, r| {
+            assert!(r.ya_optimizado);
+            assert_eq!(r.peso_antes, r.peso_despues);
+        },
+    );
+    assert_eq!(
+        resultados.iter().map(|r| r.peso_antes).sum::<u64>(),
+        resultados.iter().map(|r| r.peso_despues).sum::<u64>()
+    );
+}
+
+#[test]
+fn entrega_conversion_y_redimension_aunque_pesen_mas() {
+    let (_carpeta, ruta) = degradado_jpeg();
+    for ajustes in [
+        Ajustes {
+            formato: "png".into(),
+            sin_perdida: true,
+            ..Ajustes::default()
+        },
+        Ajustes {
+            calidad: 100,
+            redimension: Redimension::Ancho { valor: 255 },
+            ..Ajustes::default()
+        },
+    ] {
+        let resultado = trabajo::procesar_archivo(&ruta, &ajustes);
+        assert!(resultado.ok, "{resultado:?}");
+        assert!(!resultado.ya_optimizado);
+        assert_ne!(resultado.salida, ruta);
+        assert!(
+            resultado.peso_despues > resultado.peso_antes,
+            "{resultado:?}"
+        );
+        let info = trabajo::info(&resultado.salida).unwrap();
+        if ajustes.formato == "png" {
+            assert_eq!(info.formato, "png");
+        } else {
+            assert_eq!(info.ancho, 255);
+        }
+    }
+}
+
+fn decodificar_miniatura(url: &str) -> image::DynamicImage {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (prefijo, datos) = url.split_once(',').unwrap();
+    let bytes = STANDARD.decode(datos).unwrap();
+    let formato = image::guess_format(&bytes).unwrap();
+    assert_eq!(
+        prefijo,
+        match formato {
+            image::ImageFormat::Jpeg => "data:image/jpeg;base64",
+            image::ImageFormat::Png => "data:image/png;base64",
+            _ => panic!("formato inesperado"),
+        }
+    );
+    image::load_from_memory(&bytes).unwrap()
+}
+
+#[test]
+fn miniaturas_respetan_lado_clamp_proporcion_y_no_amplian() {
+    let (_carpeta, ruta) = preparar("jpg");
+    let original = fs::read(&ruta).unwrap();
+    for (lado, dimensiones) in [(96, (96, 64)), (0, (32, 21)), (1601, (240, 160))] {
+        let url = trabajo::miniatura(&ruta, lado).unwrap();
+        assert!(url.starts_with("data:image/jpeg;base64,"));
+        let imagen = decodificar_miniatura(&url);
+        assert_eq!((imagen.width(), imagen.height()), dimensiones);
+    }
+    assert_eq!(fs::read(&ruta).unwrap(), original);
+    let carpeta = tempfile::tempdir().unwrap();
+    let ruta = carpeta.path().join("grande.png");
+    image::RgbImage::new(2000, 1000).save(&ruta).unwrap();
+    let imagen =
+        decodificar_miniatura(&trabajo::miniatura(ruta.to_str().unwrap(), u32::MAX).unwrap());
+    assert_eq!((imagen.width(), imagen.height()), (1600, 800));
+}
+
+#[test]
+fn miniatura_preserva_alfa_y_rechaza_archivos_invalidos() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let ruta = carpeta.path().join("alfa.bin");
+    image::RgbaImage::from_pixel(80, 40, image::Rgba([255, 0, 0, 64]))
+        .save_with_format(&ruta, image::ImageFormat::Png)
+        .unwrap();
+    let url = trabajo::miniatura(ruta.to_str().unwrap(), 40).unwrap();
+    assert!(url.starts_with("data:image/png;base64,"));
+    let imagen = decodificar_miniatura(&url);
+    assert_eq!((imagen.width(), imagen.height()), (40, 20));
+    assert_eq!(imagen.to_rgba8().get_pixel(0, 0)[3], 64);
+    fs::write(&ruta, b"esto no es una imagen").unwrap();
+    assert!(
+        trabajo::miniatura(ruta.to_str().unwrap(), 96)
+            .unwrap_err()
+            .contains("no es una imagen válida")
+    );
+    fs::write(&ruta, b"\x89PNG\r\n\x1a\ntruncado").unwrap();
+    assert!(trabajo::miniatura(ruta.to_str().unwrap(), 96).is_err());
+}

@@ -12,6 +12,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.23"
 libcaesium = "~0.21.0"
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
@@ -24,3 +25,16 @@ regex = "1"
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
+
+# Las vistas previas también deben responder rápido durante `tauri dev`.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
