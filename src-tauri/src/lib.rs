@@ -19,8 +19,12 @@ struct Estado {
 }
 
 #[tauri::command]
-fn leer_info(rutas: Vec<String>) -> Vec<InfoImagen> {
-    rutas.iter().filter_map(|r| trabajo::info(r).ok()).collect()
+async fn leer_info(rutas: Vec<String>) -> Vec<InfoImagen> {
+    tauri::async_runtime::spawn_blocking(move || {
+        rutas.iter().filter_map(|r| trabajo::info(r).ok()).collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -211,6 +215,28 @@ mod pruebas_ipc {
         );
         let fixture =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/muestra.jpg");
+        let carpeta_info = tempfile::tempdir().unwrap();
+        let enorme = carpeta_info.path().join("enorme.jpg");
+        let mut cabecera = std::fs::read(&fixture).unwrap();
+        let sof = cabecera
+            .windows(2)
+            .position(|v| v[0] == 0xff && matches!(v[1], 0xc0..=0xc2))
+            .unwrap();
+        cabecera[sof + 5..sof + 7].copy_from_slice(&20_000u16.to_be_bytes());
+        cabecera[sof + 7..sof + 9].copy_from_slice(&20_000u16.to_be_bytes());
+        std::fs::write(&enorme, cabecera).unwrap();
+        assert_eq!(
+            trabajo::info(enorme.to_str().unwrap()).unwrap_err(),
+            "La imagen es demasiado grande (máx. 100 megapíxeles)."
+        );
+        let infos = invocar(
+            "leer_info",
+            json!({"rutas": [fixture, enorme, carpeta_info.path(), "/no/existe"]}),
+        )
+        .unwrap();
+        assert_eq!(infos.as_array().unwrap().len(), 1);
+        assert_eq!(infos[0]["ruta"], fixture.to_str().unwrap());
+        assert_eq!(infos[0]["ancho"], 240);
         let url = invocar("miniatura", json!({"ruta": fixture, "lado": 96})).unwrap();
         assert!(url.as_str().unwrap().starts_with("data:image/jpeg;base64,"));
         assert!(invocar("miniatura", json!({"ruta": "/no/existe", "lado": 96})).is_err());

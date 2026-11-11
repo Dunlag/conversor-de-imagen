@@ -498,3 +498,116 @@ fn miniatura_preserva_alfa_y_rechaza_archivos_invalidos() {
     fs::write(&ruta, b"\x89PNG\r\n\x1a\ntruncado").unwrap();
     assert!(trabajo::miniatura(ruta.to_str().unwrap(), 96).is_err());
 }
+
+fn png_solo_cabecera(ancho: u32, alto: u32) -> Vec<u8> {
+    fn chunk(bytes: &mut Vec<u8>, tipo: &[u8; 4], datos: &[u8]) {
+        bytes.extend_from_slice(&(datos.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(tipo);
+        bytes.extend_from_slice(datos);
+        let mut crc = u32::MAX;
+        for byte in tipo.iter().chain(datos) {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(crc & 1));
+            }
+        }
+        bytes.extend_from_slice(&(!crc).to_be_bytes());
+    }
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut ihdr = Vec::from(ancho.to_be_bytes());
+    ihdr.extend_from_slice(&alto.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    chunk(&mut bytes, b"IHDR", &ihdr);
+    chunk(&mut bytes, b"IDAT", &[]);
+    chunk(&mut bytes, b"IEND", &[]);
+    bytes
+}
+
+fn con_timeout<T: Send + 'static>(operacion: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(operacion());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(2))
+        .expect("La comprobación no debe bloquear ni decodificar la imagen enorme")
+}
+
+#[test]
+fn rechaza_mas_de_cien_megapixeles_desde_cabecera_sin_decodificar() {
+    let carpeta = tempfile::tempdir().unwrap();
+    for (ancho, alto) in [(20_000, 20_000), (65_536, 65_536), (10_001, 10_000)] {
+        let ruta = carpeta.path().join(format!("enorme_{ancho}.png"));
+        let bytes = png_solo_cabecera(ancho, alto);
+        assert!(bytes.len() < 100);
+        fs::write(&ruta, bytes).unwrap();
+        con_timeout(move || {
+            let ruta = ruta.to_str().unwrap();
+            let esperado = "La imagen es demasiado grande (máx. 100 megapíxeles).";
+            assert_eq!(trabajo::info(ruta).unwrap_err(), esperado);
+            assert_eq!(trabajo::miniatura(ruta, 96).unwrap_err(), esperado);
+            let resultado = trabajo::procesar_archivo(ruta, &Ajustes::default());
+            assert!(!resultado.ok);
+            assert_eq!(resultado.error.as_deref(), Some(esperado));
+        });
+    }
+    assert_eq!(fs::read_dir(carpeta.path()).unwrap().count(), 3);
+    let limite = carpeta.path().join("limite.png");
+    fs::write(&limite, png_solo_cabecera(10_000, 10_000)).unwrap();
+    // El límite es inclusivo: leer la cabecera no necesita los píxeles truncados.
+    let info = trabajo::info(limite.to_str().unwrap()).unwrap();
+    assert_eq!(
+        u64::from(info.ancho) * u64::from(info.alto),
+        trabajo::LIMITE_PIXELES
+    );
+}
+
+fn rechazar_archivo_no_normal(ruta: PathBuf) {
+    con_timeout(move || {
+        let ruta = ruta.to_str().unwrap();
+        let esperado = "La ruta no es un archivo normal.";
+        assert_eq!(trabajo::info(ruta).unwrap_err(), esperado);
+        assert_eq!(trabajo::miniatura(ruta, 96).unwrap_err(), esperado);
+        let resultado = trabajo::procesar_archivo(ruta, &Ajustes::default());
+        assert!(!resultado.ok);
+        assert_eq!(resultado.error.as_deref(), Some(esperado));
+    });
+}
+
+#[test]
+fn rechaza_directorios_antes_de_abrir() {
+    let carpeta = tempfile::tempdir().unwrap();
+    rechazar_archivo_no_normal(carpeta.path().into());
+}
+
+#[cfg(unix)]
+#[test]
+fn rechaza_fifo_y_su_enlace_sin_bloquear() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let fifo = carpeta.path().join("tuberia.png");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    rechazar_archivo_no_normal(fifo.clone());
+    let enlace = carpeta.path().join("enlace.png");
+    std::os::unix::fs::symlink(fifo, &enlace).unwrap();
+    rechazar_archivo_no_normal(enlace);
+}
+
+#[cfg(unix)]
+#[test]
+fn permite_enlaces_a_imagenes_normales() {
+    let (carpeta, ruta) = preparar("jpg");
+    let enlace = carpeta.path().join("enlace.jpg");
+    std::os::unix::fs::symlink(&ruta, &enlace).unwrap();
+    let enlace = enlace.to_str().unwrap();
+    assert_eq!(trabajo::info(enlace).unwrap().formato, "jpeg");
+    let imagen = decodificar_miniatura(&trabajo::miniatura(enlace, 96).unwrap());
+    assert_eq!((imagen.width(), imagen.height()), (96, 64));
+    let resultado = trabajo::procesar_archivo(enlace, &Ajustes::default());
+    assert!(resultado.ok, "{resultado:?}");
+    assert_eq!(trabajo::info(&ruta).unwrap().ancho, 240);
+}
