@@ -14,6 +14,8 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+pub const LIMITE_PIXELES: u64 = 100_000_000;
+
 fn error_io(e: impl std::fmt::Display) -> String {
     format!("No se pudo acceder al archivo: {e}")
 }
@@ -30,6 +32,10 @@ fn nombre_formato(formato: ImageFormat) -> Result<&'static str, String> {
 }
 
 pub fn info(ruta: &str) -> Result<InfoImagen, String> {
+    let metadata = fs::metadata(ruta).map_err(error_io)?;
+    if !metadata.is_file() {
+        return Err("La ruta no es un archivo normal.".into());
+    }
     let lector = ImageReader::open(ruta)
         .map_err(error_io)?
         .with_guessed_format()
@@ -37,9 +43,12 @@ pub fn info(ruta: &str) -> Result<InfoImagen, String> {
     let formato = nombre_formato(
         lector
             .format()
-            .ok_or("No se reconoce el formato de imagen.")?,
+            .ok_or("El archivo no es una imagen válida o su formato no está soportado.")?,
     )?;
     let (ancho, alto) = lector.into_dimensions().map_err(error_io)?;
+    if u64::from(ancho) * u64::from(alto) > LIMITE_PIXELES {
+        return Err("La imagen es demasiado grande (máx. 100 megapíxeles).".into());
+    }
     Ok(InfoImagen {
         ruta: ruta.into(),
         nombre: Path::new(ruta)
@@ -50,12 +59,13 @@ pub fn info(ruta: &str) -> Result<InfoImagen, String> {
         formato: formato.into(),
         ancho,
         alto,
-        peso: fs::metadata(ruta).map_err(error_io)?.len(),
+        peso: metadata.len(),
     })
 }
 
 /// Genera la vista previa en memoria, sin modificar el archivo de entrada.
 pub fn miniatura(ruta: &str, lado: u32) -> Result<String, String> {
+    info(ruta)?;
     let lado = lado.clamp(32, 1600);
     let imagen = ImageReader::open(ruta)
         .map_err(error_io)?
