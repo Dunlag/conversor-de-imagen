@@ -229,3 +229,53 @@ Entradas nuevas que cierran o amplían puntos de las entradas anteriores. Ningun
 - **Omarchy real:** el sondeo del tema no se ha probado con cambios reales de tema en Omarchy.
 - **Empaquetado:** `cargo tauri build` sigue sin ejecutarse.
 - **Accesibilidad:** el focus trap y el movimiento reducido de la barra y del titular no se han auditado. No hay modales en la app.
+
+---
+
+## 2026-11-11 · Ronda de seguridad: auditoría, tope de píxeles y modelo de amenazas
+
+Entrada nueva. Lo ya fusionado en `main` se marca como tal; lo que no lo está, como **en curso**. Esta ronda es solo documentación: no se han cambiado ni compilado ficheros de código.
+
+### 1. Lo que se fusionó desde la entrada anterior
+
+- **`ya_optimizado` implementado** (commit `ce52b34`, motor). El [D-013](decisiones.md#d-013--archivos-que-crecen-al-comprimir-ya_optimizado) ya no es solo contrato: el motor no escribe la salida cuando pesaría más que el original y lo indica con `ya_optimizado: true`.
+- **Miniaturas implementadas** (`ce52b34`, motor; `a0a5ed8`, interfaz). La interfaz carga miniaturas de forma perezosa y muestra vista previa del original y del resultado. Ver [D-014](decisiones.md#d-014--miniaturas-como-data-url-generadas-en-rust).
+- **Icono B aplicado** en `tauri.conf.json` (`30bd284`). Ver [D-015](decisiones.md#d-015--icono-b-cuadro-grande--pequeño-con-flecha).
+- **Contrato de seguridad** en `api.md` (`d3b5497`): archivos normales y tope de 100 MP. **Solo es contrato:** el código todavía no lo aplica (ver punto 3).
+- Otros commits de `main` sin relación con la seguridad: calidad editable y progreso de la barra (`85d5957`, `b8b285f`), licencia MIT y README (`0cf1947`).
+
+### 2. Auditoría de lectura (D-016)
+
+- **Qué:** revisión del código de `main` contra un modelo de amenazas. Se leyeron `trabajo.rs`, `lib.rs`, `tipos.rs`, `ajustes.rs`, la configuración de Tauri y las dependencias en `Cargo.lock`.
+- **Hallazgos principales:** sin tope de dimensiones en la compresión (no confirmado con prueba), sin comprobación de archivos normales, rutas arbitrarias por IPC (riesgo aceptado con razones), CSP sin `base-uri` ni `form-action`, sin `cargo audit`.
+- **Lo que sí está bien:** la validación de `sufijo` impide escapar de la carpeta de salida; la publicación con `persist_noclobber` no pisa ficheros ni sigue enlaces.
+- **Resultado:** D-016 lista cada hallazgo con su estado y el orden de prioridad.
+
+### 3. Tope de 100 megapíxeles (D-017)
+
+- **Qué:** decisión de limitar `ancho × alto` antes de decodificar y de rechazar lo que no sea un fichero normal.
+- **Estado:** **en curso**. Está en el contrato (`d3b5497`, fusionado), pero `LIMITE_PIXELES` no existe todavía en `src-tauri/src/`. Hasta que se implemente, una cabecera inflada puede pedir mucha memoria.
+- **Lo que falta:** la implementación en `trabajo::info` y en `procesar_archivo`, y una prueba con una cabecera PNG inflada.
+
+### 4. Modelo de amenazas y conceptos
+
+- **Qué:** [seguridad.md](seguridad.md), el modelo en una página (qué es de confianza, qué no, controles y pendientes), y tres conceptos nuevos en [conceptos.md](conceptos.md): bomba de descompresión, TOCTOU con noclobber y escritura atómica, y por qué el webview es frontera de confianza.
+- **Por qué:** las decisiones de seguridad solo se entienden si se sabe contra qué se defiende cada control. Sin el modelo, el lector no sabe qué se considera un riesgo.
+
+### 5. Qué no se ha verificado
+
+- **Memoria con cabeceras infladas:** el hallazgo 1 de D-016 es una deducción del código. Falta medirlo.
+- **Archivos no normales:** un FIFO podría bloquear la apertura. No se ha reproducido.
+- **libwebp:** la tabla `kTableSize` del código vendorizado tiene los valores corregidos, pero no he comparado la versión embebida con el aviso ni con el changelog.
+- **`cargo audit`:** no está instalado aquí; no hay revisión de avisos de dependencias.
+- **CSP:** no se ha probado que añadir `base-uri` y `form-action` no rompa nada en la app.
+- **Ejecución:** no se ha ejecutado `cargo test`, `cargo tauri dev` ni `cargo tauri build` en esta ronda.
+
+### 6. Estado de esta ronda
+
+| Pieza | Estado |
+|---|---|
+| D-016 (auditoría) y D-017 (tope y normales) | **En curso** hasta fusionarse en `main` |
+| `docs/seguridad.md` y conceptos de seguridad | **En curso** hasta fusionarse en `main` |
+| Tope de 100 MP y archivos normales en el código | **Pendiente** (motor) |
+| Lista de rutas permitidas, CSP completa, `cargo audit`, prueba de memoria | **Pendiente** |
