@@ -11,3 +11,6 @@ export function formatearPeso(bytes) {
 
 // Anuncio para el lector de pantalla cuando cambia la lista.
 export const textoLista = (n) => (n === 0 ? 'La lista está vacía.' : n === 1 ? '1 imagen en la lista.' : `${n} imágenes en la lista.`);
+
+// Solo el nombre de archivo de una ruta (admite / y \): la ruta completa nunca debe ocupar la fila.
+export const nombreArchivo = (ruta) => String(ruta ?? '').split(/[\\/]/).filter(Boolean).pop() ?? '';

@@ -101,7 +101,7 @@ import { tiraCalidad } from '../src/nucleo/ascii.js';
 import { parsearCalidad, esCalidadExacta, ajustarCalidad } from '../src/nucleo/calidad.js';
 import { readFileSync } from 'node:fs';
 import { contraste, textoSobre, ajustarContraste, tokensDeOmarchy } from '../src/omarchy.js';
-import { textoLista } from '../src/nucleo/formato.js';
+import { textoLista, nombreArchivo } from '../src/nucleo/formato.js';
 import { puedeSobrescribirOriginales } from '../src/nucleo/sobrescritura.js';
 import { segmentosEncendidos } from '../src/nucleo/medidor.js';
 
@@ -301,4 +301,12 @@ test('erroresDeAjustes devuelve el id del campo que falla', () => {
   assert.deepEqual(campo({ redimension: { modo: 'caja', alto: 10 } }), ['r-ancho']);
   assert.deepEqual(campo({ salida: { carpeta: null, sufijo: '../x' } }), ['sufijo']);
   assert.deepEqual(campo({ si_existe: 'borrar' }), [null]); // grupo de radios: sin campo único
+});
+
+test('nombreArchivo deja solo el nombre de la ruta', () => {
+  assert.equal(nombreArchivo('/home/dunlag/Projects/Creador de videos/e03_multi_min.png'), 'e03_multi_min.png');
+  assert.equal(nombreArchivo('C:\\fotos\\a.jpg'), 'a.jpg');
+  assert.equal(nombreArchivo('solo.png'), 'solo.png');
+  assert.equal(nombreArchivo('/dir/'), 'dir');
+  assert.equal(nombreArchivo(null), '');
 });

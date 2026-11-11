@@ -35,12 +35,16 @@ const pesos = new Map(); // ruta -> InfoImagen simulada
 const cancelados = new Set();
 let ajustesMock = null;
 
+// ?larga: rutas de más de 100 caracteres y un error largo, para probar que la fila no se estira.
+const LARGA = /larga/.test(location.search);
+const DIR_MOCK = LARGA ? '/home/dunlag/Projects/Creador de videos/curiosidades/videos/curiosidades-opos-nieve/salida_trabajo/copos-nieve/fotos' : '/mock';
+const ERROR_MOCK = LARGA ? 'No se pudo decodificar la imagen: el archivo está truncado o dañado (marcador JPEG inesperado en el desplazamiento 40213), vuelve a exportarlo desde el programa original e inténtalo de nuevo.' : 'No se pudo decodificar la imagen.';
 const hash = (t) => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 function inventar(nombre, peso, ancho, alto) {
   const ext = (nombre.split('.').pop() || 'png').toLowerCase();
   const formato = ext === 'jpg' ? 'jpeg' : ext;
-  return { ruta: `/mock/${nombre}`, nombre, formato, ancho, alto, peso };
+  return { ruta: `${DIR_MOCK}/${nombre}`, nombre, formato, ancho, alto, peso };
 }
 
 const mock = {
@@ -63,7 +67,7 @@ const mock = {
         const peso_despues = falla ? 0 : ya ? info.peso : Math.round(info.peso * ratio);
         const fmt = ajustes.formato === 'original' ? info.formato : ajustes.formato;
         const r = { ruta, salida: falla ? null : ya ? ruta : ruta.replace(/\.\w+$/, `${ajustes.salida.sufijo}.${fmt === 'jpeg' ? 'jpg' : fmt}`),
-          ok: !falla, peso_antes: info.peso, peso_despues, ya_optimizado: ya, error: falla ? 'No se pudo decodificar la imagen.' : null };
+          ok: !falla, peso_antes: info.peso, peso_despues, ya_optimizado: ya, error: falla ? ERROR_MOCK : null };
         if (falla) fallidos++; else { antes += r.peso_antes; despues += peso_despues; }
         resultados.push(r);
         emitir('progreso', { id_lote: idLote, hechos: resultados.length, total: rutas.length, resultado: r });

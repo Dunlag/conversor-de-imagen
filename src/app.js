@@ -2,7 +2,7 @@ import { api, esMock } from './api.js';
 import { crearTitular, crearBarra } from './fluido.js';
 import { aplicarTema, TEMAS } from './tema.js';
 import { huellaTema } from './tema-puro.js';
-import { formatearPeso, textoLista } from './nucleo/formato.js';
+import { formatearPeso, textoLista, nombreArchivo } from './nucleo/formato.js';
 import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado } from './nucleo/ahorro.js';
 import { crearEstimador } from './nucleo/progreso.js';
 import { parsearCalidad, esCalidadExacta, ajustarCalidad } from './nucleo/calidad.js';
@@ -152,11 +152,12 @@ function pintarLista() {
     li.dataset.ruta = f.ruta;
     // Animación de un solo uso (entrada o barrido): pintarLista reconstruye todo y no debe repetirla en cada fila.
     if (f.anim) { li.classList.add(f.anim); li.style.setProperty('--i', f.orden ?? 0); f.anim = null; }
-    const nombre = el('div', 'nombre', f.nombre); nombre.title = f.nombre; // el ellipsis del nombre largo se completa al pasar el ratón
-    // Texto, nunca HTML: nombres y errores vienen de Rust.
-    if (r && !r.ok) nombre.append(el('small', '', r.error ?? 'Error desconocido.'));
-    else if (r?.salida && !ya) nombre.append(el('small', '', `→ ${r.salida}`));
     const dims = f.ancho ? `${f.ancho} × ${f.alto}` : '—';
+    // Una línea y de altura estable: nombre (ellipsis) y, debajo, SOLO el nombre del archivo de salida; la ruta completa va en title
+    // y en la vista previa. Formato y dimensiones también en title (las dimensiones se ocultan en listas estrechas).
+    const nombre = el('div', 'nombre', f.nombre); nombre.title = `${f.nombre} · ${f.formato.toUpperCase()} · ${dims}`;
+    // Texto, nunca HTML: nombres y errores vienen de Rust.
+    if (r?.ok && r.salida && !ya) { const sal = el('small', '', `→ ${nombreArchivo(r.salida)}`); sal.title = r.salida; nombre.append(sal); }
     const peso = r?.ok && !ya ? `${formatearPeso(r.peso_antes)} → ${formatearPeso(r.peso_despues)}` : formatearPeso(f.peso);
     const cola = el('div', 'cola');
     const pct = r?.ok && !ya ? porcentajeAhorro(r.peso_antes, r.peso_despues) : null;
@@ -177,7 +178,9 @@ function pintarLista() {
     observarMiniatura(mini);
     li.addEventListener('click', (e) => { if (!e.target.closest('button')) abrirVista(f, mini); });
     const celda = el('div', 'celda-nombre'); celda.append(mini, nombre);
-    li.append(celda, el('div', '', f.formato.toUpperCase()), el('div', '', dims), el('div', '', peso), cola);
+    li.append(celda, el('div', 'dims', dims), el('div', 'peso', peso), cola);
+    // El error (viene de Rust) sí se lee entero, en su propia línea bajo la fila; la ruta de salida nunca se despliega.
+    if (r && !r.ok) li.append(el('p', 'error-fila', r.error ?? 'Error desconocido.'));
     return li;
   }));
   const hay = estado.archivos.length > 0;
@@ -212,9 +215,9 @@ $('anadir').addEventListener('click', async () => { try { await anadir(await api
 // ───── Vista previa (<dialog> modal nativo: foco atrapado, Escape y role=dialog) ─────
 const vista = $('vista');
 let tokenVista = 0, rutaVista = null;
-function columna(titulo, pie) {
+function columna(titulo, pie, ruta) {
   const c = el('figure', 'vista-col'); const img = el('div', 'vista-img cargando', 'Cargando…');
-  c.append(el('figcaption', '', titulo), img, el('p', 'vista-pie', pie));
+  c.append(el('figcaption', '', titulo), img, el('p', 'vista-pie', pie), el('p', 'vista-ruta', ruta)); // la ruta completa solo aquí y en title
   return { c, img };
 }
 function cargarGrande(caja, ruta, token, alt) {
@@ -227,11 +230,11 @@ function abrirVista(f, _origen) {
   const token = ++tokenVista, r = f.resultado;
   rutaVista = f.ruta;
   $('vista-titulo').textContent = f.nombre;
-  const orig = columna('Original', `${f.ancho ? `${f.ancho} × ${f.alto} · ` : ''}${formatearPeso(r?.ok ? r.peso_antes : f.peso)}`);
+  const orig = columna('Original', `${f.ancho ? `${f.ancho} × ${f.alto} · ` : ''}${formatearPeso(r?.ok ? r.peso_antes : f.peso)}`, f.ruta);
   const cols = [orig];
   if (hayResultado(r)) {
     const pct = porcentajeAhorro(r.peso_antes, r.peso_despues);
-    const res = columna('Resultado', `${formatearPeso(r.peso_despues)}${pct === null ? '' : ` · ${pct >= 0 ? `−${pct}` : `+${-pct}`}%`}`);
+    const res = columna('Resultado', `${formatearPeso(r.peso_despues)}${pct === null ? '' : ` · ${pct >= 0 ? `−${pct}` : `+${-pct}`}%`}`, r.salida);
     cols.push(res); cargarGrande(res.img, r.salida, token, 'Resultado');
   } else if (r?.ok && r.ya_optimizado) orig.c.append(el('p', 'chip-neutro', 'Ya optimizado · sin cambios'));
   cargarGrande(orig.img, f.ruta, token, 'Original');

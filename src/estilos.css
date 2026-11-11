@@ -79,10 +79,10 @@ legend, .campo-g > label { padding: 0; font: 600 12px var(--mono); letter-spacin
 .soltar.sobre { border-style: solid; background: var(--amarillo); color: var(--sobre-amarillo, var(--sobre-color-claro)); }
 .soltar.sobre .mudo { color: inherit; }
 
-.lista-cab, .fila { display: grid; grid-template-columns: minmax(0, 2.4fr) .7fr 1.1fr 1.7fr .9fr; gap: 10px; align-items: center; }
+.lista-cab, .fila { display: grid; grid-template-columns: minmax(0, 1fr) 104px 122px 116px; gap: 10px; align-items: center; } /* nombre flexible, resto fijo: la cabecera queda alineada */
 .lista-cab { font-size: 12px; color: var(--tinta-suave); letter-spacing: .08em; padding: 0 12px 6px; border-bottom: 2px solid var(--tinta); }
 .lista { list-style: none; margin: 6px 0 0; padding: 0 0 8px; flex: 0 1 auto; min-height: 0; overflow-y: auto; display: grid; gap: 6px; align-content: start; scrollbar-width: thin; scrollbar-color: var(--tinta) transparent; }
-.fila { padding: 9px 12px; background: var(--info); color: var(--tinta); }
+.fila { padding: 8px 12px; min-height: 72px; background: var(--info); color: var(--tinta); }
 /* Colores de identidad de sitio-cli: cada fila terminada toma uno (c0..c6) y el texto sale de --sobre-<color>. */
 .c0 { --c: var(--rojo); --texto-color: var(--sobre-rojo, var(--sobre-color-claro)); } .c1 { --c: var(--azul); --texto-color: var(--sobre-azul, var(--sobre-color-oscuro)); }
 .c2 { --c: var(--amarillo); --texto-color: var(--sobre-amarillo, var(--sobre-color-claro)); } .c3 { --c: var(--magenta); --texto-color: var(--sobre-magenta, var(--sobre-color-claro)); }
@@ -144,8 +144,6 @@ legend, .campo-g > label { padding: 0; font: 600 12px var(--mono); letter-spacin
 @media (max-width: 900px) {
   #app { padding: 16px 20px; }
   .cuerpo { grid-template-columns: minmax(0, 1fr); }
-  .lista-cab { display: none; }
-  .fila { grid-template-columns: 1fr 1fr; }
   .pie { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -154,13 +152,6 @@ legend { float: left; width: 100%; } legend + * { clear: both; }
 .fila .mudo { color: inherit; opacity: .8; }
 .fila button { color: inherit; }
 .fila > div { white-space: nowrap; }
-.fila > .nombre { white-space: nowrap; }
-/* Ancho medio (p. ej. 941 px): la columna FORMATO sobra (ya va en la extensión) y las celdas no se parten. */
-@media (min-width: 901px) and (max-width: 1150px) {
-  .lista-cab, .fila { grid-template-columns: minmax(0, 1.5fr) auto minmax(0, 1.5fr) auto; gap: 16px; }
-  .lista-cab span:nth-child(2), .fila > div:nth-child(2) { display: none; }
-  .fila { font-size: 13px; }
-}
 .progreso-g { min-width: 0; }
 .pie { grid-template-columns: minmax(0, 1fr) auto; }
 .stat b { white-space: nowrap; }
@@ -174,7 +165,7 @@ legend { float: left; width: 100%; } legend + * { clear: both; }
 .mini.sin-miniatura { font-weight: 600; }
 .fila { cursor: pointer; }
 .fila.ya-optimizado { background: var(--info); color: var(--tinta); }
-.chip-neutro { border: 2px solid var(--tinta); background: var(--papel); color: var(--tinta); padding: 1px 6px; font-size: 12px; font-weight: 600; line-height: 1.2; letter-spacing: .04em; white-space: normal; }
+.chip-neutro { border: 2px solid var(--tinta); background: var(--papel); color: var(--tinta); padding: 1px 4px; font-size: 12px; font-weight: 600; line-height: 1.2; letter-spacing: 0; white-space: normal; }
 .vista { border: 2px solid var(--tinta); background: var(--papel); color: var(--tinta); padding: 16px; width: min(1100px, 94vw); max-height: 94vh; font: inherit; text-transform: uppercase; }
 .vista::backdrop { background: rgba(0, 0, 0, .7); }
 .vista-cab { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 2px solid var(--tinta); padding-bottom: 10px; margin-bottom: 12px; }
@@ -229,7 +220,7 @@ legend { float: left; width: 100%; } legend + * { clear: both; }
 .fila[class*=" c"] .nombre small, .fila[class*=" c"] .mudo { opacity: 1; }
 
 /* B) Mensajes de error y rutas de salida: se leen enteros (1.4.4 / 1.4.10), sin puntos suspensivos */
-.fila .nombre small { font-size: 12px; white-space: normal; overflow-wrap: anywhere; overflow: visible; text-overflow: clip; }
+.fila .nombre small { font-size: 12px; } /* una línea con ellipsis (regla de .nombre small): nunca la ruta entera */
 .fila .quitar { min-width: 24px; min-height: 24px; } /* 2.5.8 */
 
 /* A) Reflow (1.4.10): ventana estrecha o baja → una columna y scroll de la PÁGINA entera, sin scrolls anidados */
@@ -240,9 +231,6 @@ legend { float: left; width: 100%; } legend + * { clear: both; }
   .segmentos span { white-space: normal; overflow-wrap: anywhere; padding-left: 4px; padding-right: 4px; }
 }
 @media (max-width: 900px) {
-  .fila { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .fila > div, .fila > .nombre { white-space: normal; }
-  .fila .nombre { overflow: visible; }
   .cabecera .segmentos span { padding: 9px 12px; }
   .progreso-pie { flex-wrap: wrap; }
   .stats { margin-left: 0; }
@@ -255,3 +243,24 @@ legend { float: left; width: 100%; } legend + * { clear: both; }
   .segmentos input:checked + span, .medidor span.on { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .rect-prop { background: CanvasText; forced-color-adjust: none; }
 }
+
+/* Fila compacta y de altura estable (~72 px). Responde al ancho de la LISTA, no al de la ventana. */
+.izquierda { container-type: inline-size; }
+.fila > .dims, .fila > .peso { font-size: 13px; }
+.fila > .cola { min-width: 0; }
+.error-fila { grid-column: 1 / -1; margin: 0; padding-top: 6px; border-top: 2px solid currentColor; font-weight: 600; text-transform: none; white-space: normal; overflow-wrap: break-word; }
+@container (max-width: 559px) { /* p. ej. 940 px de ventana con 3 apps: sin DIMENSIONES (quedan en title) */
+  .lista-cab, .fila { grid-template-columns: minmax(0, 1fr) 122px 116px; }
+  .lista-cab .c-dims, .fila > .dims { display: none; }
+}
+@container (max-width: 459px) { .lista-cab, .fila { gap: 8px; } .lista-cab { padding-left: 8px; padding-right: 8px; } .fila { padding-left: 8px; padding-right: 8px; } }
+@container (max-width: 339px) { /* apila: nombre + ahorro arriba, peso debajo */
+  .lista-cab { display: none; }
+  .fila { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  .fila > .celda-nombre { grid-column: 1; grid-row: 1; }
+  .fila > .cola { grid-column: 2; grid-row: 1; }
+  .fila > .peso { grid-column: 1 / -1; grid-row: 2; }
+}
+.vista-ruta { margin: 0; font-size: 12px; color: var(--tinta-suave); text-transform: none; overflow-wrap: anywhere; }
+/* Las filas crecen a su contenido (p. ej. la línea de error) aunque la lista tenga altura definida y scroll propio */
+.lista { grid-auto-rows: max-content; }
