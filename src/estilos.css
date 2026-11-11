@@ -214,3 +214,11 @@ legend { float: left; width: 100%; } legend + * { clear: both; }
 .campo-g .fila-calidad input[type=number] { width: 72px; flex: none; text-align: right; }
 .campo-g input[type=number]:disabled { opacity: .45; }
 .sonda-ch { display: inline-block; width: 1ch; height: 0; overflow: hidden; } /* mide el ancho de un carácter mono */
+
+/* Aviso y confirmación de sobrescritura */
+.aviso.peligro { background: var(--rojo); color: var(--sobre-rojo, var(--sobre-color-claro)); text-transform: uppercase; letter-spacing: .06em; }
+.vista.confirmar { width: min(480px, 94vw); }
+.confirmar-texto { margin: 0 0 16px; text-transform: none; font-weight: 600; }
+.vista.confirmar .acciones { justify-content: flex-end; }
+.boton-l.peligro { border-color: var(--rojo); }
+.boton-l.peligro:hover { background: var(--rojo); color: var(--sobre-rojo, var(--sobre-color-claro)); }

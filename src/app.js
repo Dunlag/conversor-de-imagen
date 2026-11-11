@@ -6,6 +6,7 @@ import { formatearPeso } from './nucleo/formato.js';
 import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado } from './nucleo/ahorro.js';
 import { crearEstimador } from './nucleo/progreso.js';
 import { parsearCalidad, esCalidadExacta, ajustarCalidad } from './nucleo/calidad.js';
+import { puedeSobrescribirOriginales } from './nucleo/sobrescritura.js';
 import { crearTira } from './efectos/ascii.js';
 import { crearVistaRedim } from './efectos/redim.js';
 import { crearMedidor } from './efectos/medidor.js';
@@ -51,7 +52,16 @@ setTimeout(sondearTema, 2000);
 const tira = crearTira($('tira-calidad'));
 const vistaRedim = crearVistaRedim($('vista-redim'));
 const medidor = crearMedidor($('medidor-objetivo'));
+// Aviso junto al selector: rojo y rotundo si puede sustituir los originales; con «sobrescribir» siempre hay aviso (en la duda).
+function pintarAvisoSobrescribir() {
+  const a = $('aviso-sobrescribir'), sobre = radio('existe') === 'sobrescribir';
+  a.hidden = !sobre;
+  const peligro = sobre && puedeSobrescribirOriginales(leerFormulario(), estado.archivos.map((f) => f.ruta));
+  a.classList.toggle('peligro', peligro);
+  a.textContent = peligro ? 'Sobrescribe los originales' : 'Sobrescribir puede machacar el original si la salida cae junto a él.';
+}
 function actualizarEfectos() {
+  pintarAvisoSobrescribir();
   tira.poner(Number($('calidad').value), $('sin_perdida').checked);
   const modo = radio('modo'), f = estado.archivos[0];
   $('vista-redim').hidden = modo === 'ninguna';
@@ -96,7 +106,6 @@ function actualizarFormulario() {
   ver(['l-ancho', 'r-ancho', 'l-alto', 'r-alto'], modo === 'caja');
   $('fila-num').hidden = modo === 'ninguna';
   $('l-valor').textContent = modo === 'porcentaje' ? 'Porcentaje (1–100)' : `${modo === 'alto' ? 'Alto' : 'Ancho'} (px)`;
-  $('aviso-sobrescribir').hidden = radio('existe') !== 'sobrescribir';
   actualizarEfectos();
 }
 // Calidad: slider y campo numérico se sincronizan; el slider sigue siendo la fuente de verdad (vacío mientras se teclea no rompe nada).
@@ -245,6 +254,28 @@ function bloquear(on) {
   pintarLista();
 }
 
+// ───── Confirmación de sobrescritura (<dialog> modal, mismo patrón que la vista previa) ─────
+const confirmar = $('confirmar');
+let sobrescribirConfirmado = false; // solo esta sesión: nunca se guarda en ajustes
+function confirmarSobrescritura() {
+  return new Promise((resolver) => {
+    confirmar.returnValue = ''; // Escape no lo cambia: sin esto quedaría el valor de la vez anterior
+    confirmar.addEventListener('close', () => { $('comprimir').focus(); resolver(confirmar.returnValue === 'si'); }, { once: true });
+    confirmar.showModal();
+    $('confirmar-no').focus(); // Cancelar es lo predeterminado
+  });
+}
+$('confirmar-no').addEventListener('click', () => confirmar.close('no'));
+$('confirmar-si').addEventListener('click', () => confirmar.close('si'));
+confirmar.addEventListener('click', (e) => { if (e.target === confirmar) confirmar.close('no'); });
+// Trampa de foco entre los dos botones (si no, Tab saldría a la interfaz del navegador).
+confirmar.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  e.preventDefault();
+  const b = [$('confirmar-no'), $('confirmar-si')], i = b.indexOf(document.activeElement);
+  b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus();
+});
+
 // ───── COMPRIMIR / CANCELAR ─────
 let quitarProgreso = null, quitarFin = null;
 $('comprimir').addEventListener('click', async () => {
@@ -252,6 +283,10 @@ $('comprimir').addEventListener('click', async () => {
   const errores = validarAjustes(ajustes);
   if (errores.length) { mostrarError(errores.join(' ')); return; }
   ocultarError();
+  if (!sobrescribirConfirmado && puedeSobrescribirOriginales(ajustes, estado.archivos.map((f) => f.ruta))) {
+    if (!(await confirmarSobrescritura())) return;
+    sobrescribirConfirmado = true;
+  }
   const lote = estado.archivos;
   lote.forEach((f) => { f.resultado = null; f.enCurso = false; });
   estado.idLote = crypto.randomUUID();

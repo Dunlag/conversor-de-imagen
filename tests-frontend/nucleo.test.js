@@ -99,6 +99,7 @@ import { crearEstimador, TOPE } from '../src/nucleo/progreso.js';
 import { dimensionesResultantes, escalaDibujo } from '../src/nucleo/redimension.js';
 import { tiraCalidad } from '../src/nucleo/ascii.js';
 import { parsearCalidad, esCalidadExacta, ajustarCalidad } from '../src/nucleo/calidad.js';
+import { puedeSobrescribirOriginales } from '../src/nucleo/sobrescritura.js';
 import { segmentosEncendidos } from '../src/nucleo/medidor.js';
 
 test('progreso: monótono, nunca >TOPE por archivo en curso y converge sin llegar a 1', () => {
@@ -183,4 +184,18 @@ test('tira ASCII: longitud exacta con cualquier ancho y q=100 todo denso', () =>
     assert.equal(tiraCalidad(50, true, w), '@'.repeat(w));
   }
   assert.ok(tiraCalidad(99.5, false, 80).includes('@')); // cerca de 100 casi todo denso, sin salto
+});
+
+test('puedeSobrescribirOriginales', () => {
+  const a = (si_existe, sufijo, carpeta = null) => ({ si_existe, salida: { sufijo, carpeta } });
+  const rutas = ['/fotos/a.jpg', '/fotos/b.png'];
+  assert.equal(puedeSobrescribirOriginales(a('sobrescribir', ''), rutas), true);
+  assert.equal(puedeSobrescribirOriginales(a('sobrescribir', '_min'), rutas), false);
+  assert.equal(puedeSobrescribirOriginales(a('renombrar', ''), rutas), false); // el motor renombra
+  assert.equal(puedeSobrescribirOriginales(a('omitir', ''), rutas), false);
+  assert.equal(puedeSobrescribirOriginales(a('sobrescribir', '', '/otra'), rutas), false);
+  assert.equal(puedeSobrescribirOriginales(a('sobrescribir', '', '/fotos/'), rutas), true); // = carpeta del original
+  assert.equal(puedeSobrescribirOriginales(a('sobrescribir', '', '/fotos'), ['/otra/x.jpg', '/fotos/y.jpg']), true); // basta uno
+  assert.equal(puedeSobrescribirOriginales(a('sobrescribir', '', '/otra'), []), true); // sin archivos: en la duda
+  assert.equal(puedeSobrescribirOriginales(a('sobrescribir', '', '/'), ['/x.jpg']), true);
 });

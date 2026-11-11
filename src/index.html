@@ -19,6 +19,15 @@
     </fieldset>
   </header>
 
+  <dialog id="confirmar" class="vista confirmar" aria-labelledby="confirmar-titulo" aria-describedby="confirmar-texto">
+    <header class="vista-cab"><h2 id="confirmar-titulo" class="vista-titulo">¿Sobrescribir los originales?</h2></header>
+    <p id="confirmar-texto" class="confirmar-texto">El sufijo está vacío y la salida cae junto a los originales: cada archivo se sustituirá por su versión comprimida. No se puede deshacer.</p>
+    <div class="acciones">
+      <button type="button" id="confirmar-no" class="boton" autofocus>Cancelar</button>
+      <button type="button" id="confirmar-si" class="boton-l peligro">Sobrescribir</button>
+    </div>
+  </dialog>
+
   <dialog id="vista" class="vista" aria-labelledby="vista-titulo">
     <header class="vista-cab"><h2 id="vista-titulo" class="vista-titulo"></h2><button type="button" id="vista-cerrar" class="boton-l">Cerrar</button></header>
     <div id="vista-cuerpo" class="vista-cuerpo"></div>
@@ -93,7 +102,7 @@
           <label><input type="radio" name="existe" value="omitir"><span>Omitir</span></label>
           <label><input type="radio" name="existe" value="sobrescribir"><span>Sobrescribir</span></label>
         </div>
-        <p id="aviso-sobrescribir" class="aviso" hidden>Sobrescribir puede machacar el original si la salida cae junto a él.</p>
+        <p id="aviso-sobrescribir" class="aviso" role="status" hidden></p>
       </fieldset>
     </form>
   </main>
