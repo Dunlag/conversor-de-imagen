@@ -1,38 +1,5 @@
-export function hexARgb(hex) {
-  const completo = hex.length === 4
-    ? `#${[...hex.slice(1)].map(canal => canal + canal).join('')}`
-    : hex;
-  return [1, 3, 5].map(inicio => parseInt(completo.slice(inicio, inicio + 2), 16));
-}
-
-function rgbAHex(canales) {
-  return `#${canales.map(canal => Math.round(canal).toString(16).padStart(2, '0')).join('')}`;
-}
-
-export function mezclar(hexA, hexB, k) {
-  const a = hexARgb(hexA);
-  const b = hexARgb(hexB);
-  return rgbAHex(a.map((canal, indice) => canal * (1 - k) + b[indice] * k));
-}
-
-export function luminosidad(hex) {
-  const canales = hexARgb(hex).map(canal => {
-    const srgb = canal / 255;
-    // WCAG compara luz lineal: los canales sRGB todavía incluyen la curva de la pantalla.
-    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  });
-  return canales[0] * 0.2126 + canales[1] * 0.7152 + canales[2] * 0.0722;
-}
-
-export function contraste(hexA, hexB) {
-  const a = luminosidad(hexA);
-  const b = luminosidad(hexB);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-}
-
-export function textoSobre(fondo, textoOscuro, textoClaro) {
-  return contraste(fondo, textoOscuro) >= contraste(fondo, textoClaro) ? textoOscuro : textoClaro;
-}
+import { hexARgb, mezclar, luminosidad, contraste, textoSobre, ajustarContraste } from './nucleo/color.js';
+export { hexARgb, mezclar, luminosidad, contraste, textoSobre, ajustarContraste };
 
 function rgba(hex, alfa) {
   return `rgba(${hexARgb(hex).join(',')},${alfa})`;
@@ -44,7 +11,8 @@ export function tokensDeOmarchy({ modo, colores }) {
   const tinta = colores.foreground;
   // Los tonos ausentes heredan primero uno afín del tema para conservar su identidad.
   const paleta = {
-    rojo: colores.red ?? colores.bright_red ?? '#c34043',
+    // el rojo es también el color del foco (y de avisos): 1.4.11 pide ≥ 3:1 contra el fondo
+    rojo: ajustarContraste(colores.red ?? colores.bright_red ?? '#c34043', fondo, 3),
     azul: colores.blue ?? colores.bright_blue ?? '#7e9cd8',
     amarillo: colores.yellow ?? colores.bright_yellow ?? '#c0a36e',
     magenta: colores.magenta ?? colores.bright_magenta ?? '#957fb8',
@@ -62,6 +30,7 @@ export function tokensDeOmarchy({ modo, colores }) {
   for (let paso = 8; contraste(tintaSuave, fondo) < 4.5 && paso >= 4; paso--) {
     tintaSuave = mezclar(tinta, fondo, paso / 20);
   }
+  tintaSuave = ajustarContraste(tintaSuave, fondo, 4.5); // 1.4.3: el texto secundario nunca baja de 4,5:1
   const info = mezclar(fondo, tinta, 0.22);
   const variables = {
     '--papel': fondo,

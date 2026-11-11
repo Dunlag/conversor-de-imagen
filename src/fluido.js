@@ -238,18 +238,13 @@ export function crearTitular(texto, { rafagas = false, grande = false, max = 0 }
     e.A = e.B;
   }
 
-  // Ráfagas de glitch espaciadas al azar (solo si se pidieron y el usuario no quiere movimiento reducido).
-  function programarRafaga() {
-    e.temporizador = setTimeout(() => {
-      if (!e.vivo || !e.rafagas) return;
-      // Sin ventana visible/enfocada o con movimiento reducido no se anima (se sigue reprogramando, es barato).
-      if (!e.anim && !document.hidden && document.hasFocus() && !reducido()) empezar('rafaga', faseRafaga);
-      programarRafaga();
-    }, 1800 + Math.random() * 2800);
-  }
+  // Ráfaga de glitch: UNA sola, poco después de entrar o cambiar de palabra/fase (2.2.2: nada periódico ni infinito).
   function fijarRafagas() {
     clearTimeout(e.temporizador);
-    if (e.rafagas && e.listo && e.vivo && !reducido()) programarRafaga();
+    if (!e.rafagas || !e.listo || !e.vivo || reducido()) return;
+    e.temporizador = setTimeout(() => {
+      if (e.vivo && !e.anim && !document.hidden && document.hasFocus() && !reducido()) empezar('rafaga', faseRafaga);
+    }, 1300); // tras el fundido (1,1 s): si aún hay animación, no se hace
   }
 
   async function iniciar() {

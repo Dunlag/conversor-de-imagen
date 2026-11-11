@@ -11,8 +11,9 @@
 <body>
 <div id="app">
   <header class="cabecera">
+    <h1 class="sr">Conversor de imagen</h1>
     <div id="titular" class="titular-sitio"></div>
-    <fieldset class="segmentos" id="tema" aria-label="Tema">
+    <fieldset class="segmentos" id="tema"><legend class="sr">Tema</legend>
       <label><input type="radio" name="tema" value="claro"><span>Claro</span></label>
       <label><input type="radio" name="tema" value="oscuro"><span>Oscuro</span></label>
       <label><input type="radio" name="tema" value="sistema"><span>Sistema</span></label>
@@ -35,17 +36,19 @@
 
   <main class="cuerpo">
     <section class="izquierda" aria-label="Archivos">
+      <h2 class="sr">Archivos</h2>
       <div id="zona-soltar" class="soltar">
         <p><b>Suelta aquí tus imágenes</b><br><span class="mudo">JPEG · PNG · WebP · GIF · TIFF</span></p>
         <button type="button" id="anadir" class="boton">Añadir imágenes</button>
       </div>
       <div class="lista-cab" aria-hidden="true"><span>Archivo</span><span>Formato</span><span>Dimensiones</span><span>Peso</span><span>Ahorro</span></div>
-      <ul id="lista" class="lista" aria-label="Lista de imágenes"></ul>
+      <ul id="lista" class="lista" role="list" aria-label="Lista de imágenes"></ul>
       <p id="vacio" class="mudo vacio">Aún no hay imágenes.</p>
       <button type="button" id="vaciar" class="enlace" hidden>Vaciar lista</button>
     </section>
 
     <form class="ajustes" id="ajustes" aria-label="Ajustes" autocomplete="off" onsubmit="return false">
+      <h2 class="sr">Ajustes</h2>
       <fieldset class="campo-g"><legend>Formato destino · <span id="rotulo-formato" class="rotulo-formato"></span></legend>
         <div class="segmentos" id="g-formato">
           <label><input type="radio" name="formato" value="original"><span>Original</span></label>

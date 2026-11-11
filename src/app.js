@@ -11,7 +11,7 @@ import { crearTira } from './efectos/ascii.js';
 import { crearVistaRedim } from './efectos/redim.js';
 import { crearMedidor } from './efectos/medidor.js';
 import { cargarMiniatura, observarMiniatura } from './miniaturas.js';
-import { ajustesPorDefecto, validarAjustes } from './nucleo/ajustes.js';
+import { ajustesPorDefecto, erroresDeAjustes } from './nucleo/ajustes.js';
 
 const $ = (id) => document.getElementById(id);
 const estado = { archivos: [], idLote: null, procesando: false };
@@ -23,6 +23,7 @@ const num = (id) => { const v = $(id).value.trim(); return v === '' ? null : Num
 
 const titular = crearTitular('CONVERSOR DE IMAGEN', { max: 64 });
 $('titular').append(titular.el);
+titular.el.setAttribute('aria-hidden', 'true'); // la palabra del lienzo es decoración y cambia; el <h1> fijo está en index.html
 
 // ───── Tema ─────
 // Omarchy no avisa de sus cambios (sin watcher en v1) y 'focus' no es fiable en WebKitGTK: se sondea cada ~2 s,
@@ -151,7 +152,7 @@ function pintarLista() {
     li.dataset.ruta = f.ruta;
     // Animación de un solo uso (entrada o barrido): pintarLista reconstruye todo y no debe repetirla en cada fila.
     if (f.anim) { li.classList.add(f.anim); li.style.setProperty('--i', f.orden ?? 0); f.anim = null; }
-    const nombre = el('div', 'nombre', f.nombre);
+    const nombre = el('div', 'nombre', f.nombre); nombre.title = f.nombre; // el ellipsis del nombre largo se completa al pasar el ratón
     // Texto, nunca HTML: nombres y errores vienen de Rust.
     if (r && !r.ok) nombre.append(el('small', '', r.error ?? 'Error desconocido.'));
     else if (r?.salida && !ya) nombre.append(el('small', '', `→ ${r.salida}`));
@@ -216,10 +217,10 @@ function columna(titulo, pie) {
   c.append(el('figcaption', '', titulo), img, el('p', 'vista-pie', pie));
   return { c, img };
 }
-function cargarGrande(caja, ruta, token) {
+function cargarGrande(caja, ruta, token, alt) {
   cargarMiniatura(ruta, 1200, { urgente: true }).then((url) => {
     if (token !== tokenVista) return;
-    const i = el('img'); i.alt = ''; i.src = url; caja.replaceChildren(i); caja.classList.remove('cargando');
+    const i = el('img'); i.alt = alt; i.src = url; caja.replaceChildren(i); caja.classList.remove('cargando');
   }).catch((e) => { if (token === tokenVista) { caja.textContent = typeof e === 'string' ? e : 'No se pudo cargar la imagen.'; caja.classList.remove('cargando'); } });
 }
 function abrirVista(f, _origen) {
@@ -231,9 +232,9 @@ function abrirVista(f, _origen) {
   if (hayResultado(r)) {
     const pct = porcentajeAhorro(r.peso_antes, r.peso_despues);
     const res = columna('Resultado', `${formatearPeso(r.peso_despues)}${pct === null ? '' : ` · ${pct >= 0 ? `−${pct}` : `+${-pct}`}%`}`);
-    cols.push(res); cargarGrande(res.img, r.salida, token);
+    cols.push(res); cargarGrande(res.img, r.salida, token, 'Resultado');
   } else if (r?.ok && r.ya_optimizado) orig.c.append(el('p', 'chip-neutro', 'Ya optimizado · sin cambios'));
-  cargarGrande(orig.img, f.ruta, token);
+  cargarGrande(orig.img, f.ruta, token, 'Original');
   $('vista-cuerpo').className = `vista-cuerpo${cols.length > 1 ? ' doble' : ''}`;
   $('vista-cuerpo').replaceChildren(...cols.map((x) => x.c));
   if (!vista.open) vista.showModal();
@@ -249,6 +250,16 @@ $('vista-cerrar').addEventListener('click', () => vista.close());
 // Trampa de foco: el único elemento enfocable es «Cerrar»; sin esto, Tab saldría a la interfaz del navegador.
 vista.addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); $('vista-cerrar').focus(); } });
 vista.addEventListener('click', (e) => { if (e.target === vista) vista.close(); }); // clic en el fondo
+
+// Validación asociada (3.3.1): el campo que falla queda aria-invalid + descrito por #error y recibe el foco; el siguiente input lo limpia.
+function marcarInvalidos(errores) {
+  const campos = [...new Set(errores.map((x) => x.campo).filter(Boolean))].map($);
+  campos.forEach((c) => { c.setAttribute('aria-invalid', 'true'); c.setAttribute('aria-describedby', 'error'); });
+  campos[0]?.focus();
+}
+$('ajustes').addEventListener('input', () => {
+  $('ajustes').querySelectorAll('[aria-invalid]').forEach((c) => { c.removeAttribute('aria-invalid'); c.removeAttribute('aria-describedby'); });
+});
 
 // ───── Errores y progreso ─────
 function mostrarError(e) { const p = $('error'); p.textContent = typeof e === 'string' ? e : (e?.message ?? 'Error desconocido.'); p.hidden = false; }
@@ -309,8 +320,8 @@ confirmar.addEventListener('keydown', (e) => {
 let quitarProgreso = null, quitarFin = null;
 $('comprimir').addEventListener('click', async () => {
   const ajustes = leerFormulario();
-  const errores = validarAjustes(ajustes);
-  if (errores.length) { mostrarError(errores.join(' ')); return; }
+  const errores = erroresDeAjustes(ajustes);
+  if (errores.length) { mostrarError(errores.map((x) => x.mensaje).join(' ')); marcarInvalidos(errores); return; }
   ocultarError();
   if (!sobrescribirConfirmado && puedeSobrescribirOriginales(ajustes, estado.archivos.map((f) => f.ruta))) {
     if (!(await confirmarSobrescritura())) return;

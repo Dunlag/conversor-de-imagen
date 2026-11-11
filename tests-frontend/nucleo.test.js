@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { limitarConcurrencia } from '../src/nucleo/cola.js';
 import { formatearPeso } from '../src/nucleo/formato.js';
 import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado } from '../src/nucleo/ahorro.js';
-import { ajustesPorDefecto, validarAjustes } from '../src/nucleo/ajustes.js';
+import { ajustesPorDefecto, validarAjustes, erroresDeAjustes } from '../src/nucleo/ajustes.js';
 import { resolverTema } from '../src/tema-puro.js';
 
 test('formatearPeso', () => {
@@ -100,7 +100,7 @@ import { dimensionesResultantes, escalaDibujo } from '../src/nucleo/redimension.
 import { tiraCalidad } from '../src/nucleo/ascii.js';
 import { parsearCalidad, esCalidadExacta, ajustarCalidad } from '../src/nucleo/calidad.js';
 import { readFileSync } from 'node:fs';
-import { contraste } from '../src/omarchy.js';
+import { contraste, textoSobre, ajustarContraste, tokensDeOmarchy } from '../src/omarchy.js';
 import { textoLista } from '../src/nucleo/formato.js';
 import { puedeSobrescribirOriginales } from '../src/nucleo/sobrescritura.js';
 import { segmentosEncendidos } from '../src/nucleo/medidor.js';
@@ -222,4 +222,83 @@ test('contraste de texto sobre cada acento ≥ 4,5:1 (tema claro y oscuro)', () 
     if (r < 4.5) bajos.push(`${n} ${r.toFixed(2)}`);
   }
   assert.deepEqual(bajos, []);
+});
+
+// Suelo de contraste con Omarchy (1.4.3 / 1.4.11): paletas reales de Omarchy con tonos de bajo contraste.
+const TEMAS_OMARCHY = {
+ "miasma": {
+  "accent": "#78824b",
+  "background": "#222222",
+  "foreground": "#c2c2b0",
+  "red": "#685742",
+  "yellow": "#b36d43",
+  "orange": "#8d6242",
+  "green": "#5f875f",
+  "cyan": "#c9a554",
+  "blue": "#78824b",
+  "magenta": "#bb7744"
+ },
+ "rose-pine": {
+  "accent": "#56949f",
+  "background": "#faf4ed",
+  "foreground": "#575279",
+  "red": "#b4637a",
+  "yellow": "#ea9d34",
+  "orange": "#cf8057",
+  "green": "#286983",
+  "cyan": "#d7827e",
+  "blue": "#56949f",
+  "magenta": "#907aa9"
+ },
+ "catppuccin-latte": {
+  "accent": "#1e66f5",
+  "background": "#eff1f5",
+  "foreground": "#4c4f69",
+  "red": "#d20f39",
+  "yellow": "#df8e1d",
+  "orange": "#d84e2b",
+  "green": "#40a02b",
+  "cyan": "#179299",
+  "blue": "#1e66f5",
+  "magenta": "#ea76cb"
+ },
+ "solitude": {
+  "accent": "#798186",
+  "background": "#101315",
+  "foreground": "#cacccc",
+  "red": "#565d60",
+  "yellow": "#d9dbdc",
+  "green": "#9fa5a9",
+  "cyan": "#707070",
+  "blue": "#798186",
+  "magenta": "#aeaeae"
+ }
+};
+const MODOS_OMARCHY = {"miasma": "oscuro", "rose-pine": "claro", "catppuccin-latte": "claro", "solitude": "oscuro"};
+test('textoSobre y ajustarContraste garantizan el mínimo', () => {
+  assert.equal(textoSobre('#ffffff', '#0a0a0a', '#f2f1ed'), '#0a0a0a');
+  assert.ok(contraste('#808080', textoSobre('#808080', '#777777', '#888888')) >= 4.5); // ningún candidato sirve → negro o blanco
+  assert.ok(contraste(ajustarContraste('#444444', '#0b0b0d', 3), '#0b0b0d') >= 3); // aclara hasta cumplir
+  assert.equal(ajustarContraste('#ffffff', '#000000', 3), '#ffffff'); // ya cumple: no se toca
+  const c = ajustarContraste('#7a7a7a', '#808080', 3); assert.ok(contraste(c, '#808080') >= 3);
+});
+test('tokensDeOmarchy: rojo ≥3:1, tinta suave ≥4,5:1 y texto sobre cada acento ≥4,5:1', () => {
+  for (const [n, colores] of Object.entries(TEMAS_OMARCHY)) {
+    const v = tokensDeOmarchy({ modo: MODOS_OMARCHY[n], colores }).variables;
+    assert.ok(contraste(v['--rojo'], v['--papel']) >= 3, n + ' rojo');
+    assert.ok(contraste(v['--tinta-suave'], v['--papel']) >= 4.5, n + ' tinta suave');
+    for (const a of ['rojo', 'azul', 'amarillo', 'magenta', 'menta', 'naranja', 'verde', 'info']) assert.ok(contraste(v['--' + a], v['--sobre-' + a]) >= 4.5, n + ' ' + a);
+  }
+});
+
+test('erroresDeAjustes devuelve el id del campo que falla', () => {
+  const campo = (cambio) => erroresDeAjustes({ ...ajustesPorDefecto(), ...cambio }).map((x) => x.campo);
+  assert.deepEqual(campo({}), []);
+  assert.deepEqual(campo({ calidad: 0 }), ['calidad-n']);
+  assert.deepEqual(campo({ tamano_objetivo: 0 }), ['objetivo']);
+  assert.deepEqual(campo({ redimension: { modo: 'porcentaje', valor: 150 } }), ['valor']);
+  assert.deepEqual(campo({ redimension: { modo: 'caja', ancho: 10 } }), ['r-alto']);
+  assert.deepEqual(campo({ redimension: { modo: 'caja', alto: 10 } }), ['r-ancho']);
+  assert.deepEqual(campo({ salida: { carpeta: null, sufijo: '../x' } }), ['sufijo']);
+  assert.deepEqual(campo({ si_existe: 'borrar' }), [null]); // grupo de radios: sin campo único
 });
