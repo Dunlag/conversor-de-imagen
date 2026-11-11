@@ -310,3 +310,32 @@ test('nombreArchivo deja solo el nombre de la ruta', () => {
   assert.equal(nombreArchivo('/dir/'), 'dir');
   assert.equal(nombreArchivo(null), '');
 });
+
+test('puedeSobrescribirOriginales con rutas de Windows y POSIX', () => {
+  const a = (carpeta) => ({ si_existe: 'sobrescribir', salida: { sufijo: '', carpeta } });
+  const p = (carpeta, rutas) => puedeSobrescribirOriginales(a(carpeta), rutas);
+  // Windows: separadores \ y /, mixtos, barra final, mayúsculas
+  assert.equal(p('C:\\Users\\x', ['C:\\Users\\x\\foto.png']), true);
+  assert.equal(p('C:/Users/x', ['C:\\Users\\x\\foto.png']), true);
+  assert.equal(p('C:\\Users\\x\\', ['C:/Users/x/foto.png']), true);
+  assert.equal(p('c:\\users\\X', ['C:\\Users\\x\\foto.png']), true); // Windows no distingue mayúsculas
+  assert.equal(p('C:\\Users\\x\\\\fotos', ['C:\\Users\\x\\fotos\\a.png']), true); // barras dobles
+  assert.equal(p('D:\\salida', ['C:\\Users\\x\\foto.png']), false); // otra unidad
+  assert.equal(p('C:\\Users\\y', ['C:\\Users\\x\\foto.png']), false);
+  assert.equal(p('C:\\Users\\x\\sub', ['C:\\Users\\x\\foto.png']), false); // subcarpeta: no es la del original
+  assert.equal(p('C:\\', ['C:\\foto.png']), true); // raíz de unidad
+  assert.equal(p('C:', ['C:\\foto.png']), true);
+  assert.equal(p('C:\\Users\\x\\..\\x', ['C:\\Users\\x\\foto.png']), true); // '..' resuelto
+  // UNC
+  assert.equal(p('\\\\srv\\share\\fotos', ['\\\\srv\\share\\fotos\\a.png']), true);
+  assert.equal(p('\\\\SRV\\Share\\fotos', ['\\\\srv\\share\\fotos\\a.png']), true);
+  assert.equal(p('\\\\srv\\otro\\fotos', ['\\\\srv\\share\\fotos\\a.png']), false);
+  // POSIX: sensible a mayúsculas y sin tocar la raíz
+  assert.equal(p('/Fotos', ['/fotos/a.jpg']), false);
+  assert.equal(p('/fotos//', ['/fotos/a.jpg']), true);
+  assert.equal(p('/fotos/./x/..', ['/fotos/a.jpg']), true);
+  assert.equal(p('/', ['/a.jpg']), true);
+  assert.equal(p('/', ['/fotos/a.jpg']), false);
+  // en la duda: sin archivos, sí
+  assert.equal(p('D:\\salida', []), true);
+});
