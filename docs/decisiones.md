@@ -134,6 +134,7 @@ Documentos relacionados: [README-aprendizaje.md](README-aprendizaje.md), [concep
 - **Trade-off:** el watcher reacciona al instante, pero añade un hilo o dependencia de vigilancia que mantener. La reconsulta es un comando sin estado; el coste es que el tema puede tardar en actualizarse hasta que la ventana recupera el foco.
 - **Elegida:** reconsulta al recuperar el foco. El comando `leer_tema_omarchy` no lanza errores: devuelve `null` fuera de Omarchy.
 - **Fuente:** [api.md](api.md), fila `leer_tema_omarchy`.
+- **Nota (2026-11-11):** la decisión de no usar watcher sigue vigente, pero el foco no basta: en WebKitGTK el evento `focus` no es fiable. La interfaz también sondea cada ~2 s mientras la ventana está visible y el ajuste es «sistema». Ver [bitácora, 2026-11-11](bitacora.md).
 
 ---
 
@@ -182,3 +183,60 @@ Candidatas que aparecerán al construir el motor y la interfaz (anótalas aquí 
 - **Trade-off:** dos fases permiten validar primero la parte visual más arriesgada (WebGL2) y tener algo usable antes. Coste: la interfaz queda a medio estilo hasta la fase 2.
 - **Elegida:** opción 2. Si no hay WebGL2, la barra y el titular caen a CSS; nada se rompe.
 - **Fuente:** `src/fluido.js` (cabecera), `src/estilos.css`; bitácora, sección 3.
+
+---
+
+## D-013 · Archivos que crecen al comprimir: `ya_optimizado`
+
+- **Fecha:** 2026-11-11
+- **Estado:** decidida y documentada en [api.md](api.md) (commit `94f0b1a`). La implementación en el motor aún no existe: `ya_optimizado` no aparece en `src-tauri/src/` ni en las ramas Motor y Frontend.
+- **Contexto:** en el lote real de [INFORME_LOTES.txt](../src-tauri/INFORME_LOTES.txt), `degradado.png` (1600×900) pasó de 12.836 a 14.114 bytes con el preset `comprimir80`: un **−9,96 %** de «ahorro». Se repitió igual en la segunda pasada. No hubo error ni sobrescritura, pero el usuario recibía un archivo más grande que el original.
+- **Causa probable (hipótesis, no medida):** en PNG, `libcaesium` reduce la imagen a una paleta de hasta 256 colores con `imagequant` (`src/png.rs`, función `lossy`). El **tramado** (dithering) de `imagequant` 4.4.1 está activo por defecto (nivel 1,0 en `src/quant.rs`), y `libcaesium` no lo cambia. En un degradado liso, el tramado reparte el error de cuantización en un patrón de puntos. Ese patrón tiene más entropía que las bandas lisas del original, y el deflate de PNG lo comprime peor. Sería una cuestión de la **cuantización combinada con el tramado** y no de la calidad pedida.
+  - **Verificación pendiente:** repetir el caso con el tramado a 0 (o con una paleta menor) y medir bytes y PSNR. Hasta entonces, esto es una explicación plausible, no un hecho comprobado.
+- **Opciones:**
+  1. **Dejar que pese más** y mostrar el resultado tal cual.
+  2. **Cambiar el tramado o la paleta** para este caso. Afina la calidad, pero cambia el resultado de todas las imágenes de PNG y exige medir cada caso.
+  3. **Un control de tamaño:** si el resultado pesa más que el original, no escribir nada y dar el original como resultado con `ya_optimizado: true`.
+- **Trade-off:** la opción 3 no elimina la causa, pero evita escribir archivos más grandes y no obliga a cambiar la compresión para todas las imágenes. Su coste es que el usuario no obtiene un fichero nuevo en ese caso.
+- **Elegida:** opción 3, con una **regla** precisa:
+  - Solo se aplica si el **formato no cambia** y **no hay redimensión**. Si el usuario convierte a WebP o reduce las dimensiones, la salida se entrega siempre, aunque pese más, porque lo ha pedido.
+  - Si se cumple la condición, no se escribe nada: `ok: true`, `salida` apunta al original y `peso_despues = peso_antes`.
+- **Consecuencias:** `ResultadoArchivo` gana el campo `ya_optimizado` (ver [api.md](api.md)). La interfaz debe mostrar que no hubo salida nueva, en lugar de un «−0 %».
+- **Fuente:** `src-tauri/INFORME_LOTES.txt`, tabla de `comprimir80`; `docs/api.md`, `ResultadoArchivo`; `libcaesium` 0.21.2, `src/png.rs`; `imagequant` 4.4.1, `src/quant.rs` (valor por defecto del tramado).
+
+---
+
+## D-014 · Miniaturas como data URL generadas en Rust
+
+- **Fecha:** 2026-11-11
+- **Estado:** decidida y documentada en [api.md](api.md) (comando `miniatura`, commit `94f0b1a`). Pendiente de implementar en el motor.
+- **Contexto:** la lista y la vista grande deben mostrar la imagen, no solo su nombre. Una foto de 3000×4000 pesa varios MB y, si la interfaz la carga tal cual, el navegador tiene que decodificarla entera para dibujar un cuadro de 96 píxeles.
+- **Opciones:**
+  1. **Protocolo de ficheros de Tauri** (`asset:`): la interfaz pide la ruta del archivo original y el navegador la carga. Requiere activar el *asset protocol* con un ámbito de rutas en `tauri.conf.json` y abrir `img-src` en la CSP hacia `asset:`/`http://asset.localhost`.
+  2. **Data URL generada en Rust:** el comando `miniatura` lee la imagen, la reduce con el crate `image` (ya es dependencia) y devuelve `data:image/jpeg;base64,...` como texto.
+- **Por qué no la opción 1:** el ámbito de rutas amplía lo que la interfaz puede leer del disco, justo lo que D-005 y el contrato quieren acotar. La CSP actual ya permite `img-src 'self' data:` (`tauri.conf.json`), así que la opción 2 no cambia la configuración de seguridad.
+- **Trade-off y coste:**
+  - **Tamaño:** base64 ocupa un 33 % más que el binario. Por eso el lado se limita a 32..1600 px: una miniatura de 96 px pesa unos pocos KB.
+  - **Tiempo:** cada miniatura decodifica la imagen completa; el crate `image` no hace escalado al decodificar. Para lotes grandes, el coste es lineal con el número de archivos. **No medido** todavía.
+  - **Memoria:** el texto base64 viaja por IPC y vive en el DOM. Con 96 px el impacto es pequeño; con la vista grande (1200 px) es mayor.
+  - **Formato:** JPEG por defecto y PNG si hay transparencia, para no perder el canal alfa.
+- **Límites:** `lado` entre 32 y 1600; la validación ocurre en Rust (D-005). Si el archivo no es una imagen válida, el comando rechaza con un error en español. Es una lectura pura: puede llamarse en paralelo.
+- **Consecuencias:** la carga de miniaturas en la interfaz se hace de forma perezosa (ver [conceptos.md](conceptos.md#carga-perezosa-con-intersectionobserver)).
+- **Fuente:** `docs/api.md`, fila `miniatura`; `src-tauri/tauri.conf.json`, CSP; `src-tauri/Cargo.toml`, crate `image` 0.25.
+
+---
+
+## D-015 · Icono B: cuadro grande → pequeño con flecha
+
+- **Fecha:** 2026-11-11
+- **Estado:** aplicada en `main` (commit `f24efe6`): `src-tauri/icons/` tiene PNG de 32, 128, 256 (`@2x`) y 512 px (`icon.png`), además de `icon.ico`. Sustituye al icono de prueba de 104 bytes.
+- **Contexto:** la app necesita un icono propio. Se propusieron cuatro diseños en [docs/iconos/](iconos/) con la misma base: fondo `#f2f1ed`, trazo `#0a0a0a` y colores planos. La vista de conjunto está en [hoja.png](iconos/hoja.png), de izquierda a derecha.
+- **Alternativas:**
+  - **A · Cuadrados concéntricos** ([a-cuadrados.svg](iconos/a-cuadrados.svg)): tres cuadros anidados, azul, amarillo y rojo. Es limpio, pero no dice nada sobre comprimir.
+  - **B · Cuadro grande → pequeño con flecha** ([b-reducir.svg](iconos/b-reducir.svg)): un cuadro rojo grande con una flecha que apunta a uno verde pequeño.
+  - **C · Mosaico de píxeles** ([c-pixeles.svg](iconos/c-pixeles.svg)): una cuadrícula de bloques de colores. Evoca la imagen, pero se vuelve ruido a 32 px.
+  - **D · Gota bajo una barra** ([d-gota.svg](iconos/d-gota.svg)): una gota negra bajo una barra con un punto rojo. Evoca el «goteo» de la compresión de forma poco directa.
+- **Elegida:** B. Es la única propuesta que muestra la acción de la app, **reducir**, y se lee bien en 32 px porque tiene dos formas grandes y una flecha.
+- **Trade-off:** B es más literal que A y menos abstracta. Su riesgo es que dé la idea de «cambiar el tamaño» y no de «comprimir el peso»; por eso la explicación del icono debe decirlo.
+- **Nota:** el texto anterior no recoge una razón explícita del coordinador para elegir B. La razón de arriba es una lectura de los diseños y debe confirmarse.
+- **Fuente:** `docs/iconos/*.svg`, `docs/iconos/hoja.png`; commit `f24efe6`.

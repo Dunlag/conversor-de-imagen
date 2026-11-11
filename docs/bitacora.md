@@ -163,3 +163,69 @@ La fila con error usa el mismo color que la fila `c0`: en `src/estilos.css`, `.c
 - **Accesibilidad (a11y):** no auditada; el titular animado y el shader necesitan revisión (por ejemplo, respetar movimiento reducido).
 - **Fase 2 del estilo:** panel ASCII, monograma y panel de salud.
 - **Corrección del error en rojo:** en curso.
+
+---
+
+## 2026-11-11 · Error-row, barra quieta, sondeo del tema y lote real
+
+Entradas nuevas que cierran o amplían puntos de las entradas anteriores. Ninguna entrada antigua se reescribe. Todo lo citado está ya en `main` (comprobado con `git merge-base`) salvo que se diga lo contrario.
+
+### 1. Fila con error: estilo propio (cierra el punto 4 de 2026-11-10)
+
+- **Qué:** la fila con error ya no comparte color con `c0`. Tiene fondo con rayado diagonal, borde discontinuo y el texto «✕ Error» en la columna de estado. Se distingue por la forma, no solo por el color.
+- **Dónde:** commit `b06ea81` (Frontend), fusionado en `53a8bbd`. En el código: clase `.fila.fallo` en `src/estilos.css` y la lógica de `pintarLista` en `src/app.js`.
+- **Por qué:** en la prueba del 10 de noviembre, un error se confundía con una fila terminada en rojo. Un color solo no basta: quien no distingue el rojo también necesita otra señal.
+- **Detalle:** las filas con error no consumen un color de la serie `c1..c6`, así que las filas buenas no cambian de color cuando aparece un error.
+
+### 2. Barra de metal líquido quieta en reposo
+
+- **Qué:** cuando no hay lote en curso, la barra deja de pedir fotogramas (`requestAnimationFrame`) y se queda dibujada. El bucle solo vuelve a arrancar al empezar un lote o al cambiar de estado.
+- **Dónde:** commit `d5e56bc` (Frontend), fusionado en `5c7319e`. En el código: `src/fluido.js`, funciones `pintar`/`bucle` y `pedirFrame`.
+- **Por qué:** una animación que no se ve no debe gastar CPU ni batería, sobre todo en un portátil sin GPU dedicada (el equipo es un ThinkPad sin GPU potente).
+- **Relación con las fases:** es parte de la fase 1 del estilo ([D-012](decisiones.md#d-012--estilo-de-sitio-cli-en-dos-fases)). Las ráfagas de glitch del titular solo se disparan con la ventana enfocada y visible.
+
+### 3. Tema de Omarchy: sondeo en lugar de confiar en el foco
+
+- **Qué:** con el ajuste de tema «sistema», la interfaz vuelve a leer el tema de Omarchy cada ~2 segundos mientras la ventana está visible. Solo repinta cuando la huella del tema cambia.
+- **Dónde:** commit `d5e56bc`, fusionado en `5c7319e`. En el código: `sondearTema` y `pintarTema` en `src/app.js`, y la lógica pura en `src/tema-puro.js`.
+- **Por qué:** [D-009](decisiones.md#d-009--tema-de-omarchy-se-reconsulta-al-recuperar-el-foco-sin-watcher) decidió reconsultar al recuperar el foco. En la prueba, el evento `focus` no era fiable en WebKitGTK, así que el foco por sí solo no bastaba. El sondeo se encadena con `setTimeout` (nunca se solapan dos lecturas) y no hace nada cuando la ventana está oculta.
+- **Coste:** una lectura de un fichero pequeño cada 2 s. Se acepta a cambio de no depender del foco.
+- **Nota:** esto matiza D-009; el detalle está en esa decisión.
+
+### 4. Lote real: 6 imágenes, 3 presets
+
+- **Qué:** `src-tauri/examples/lote.rs` ejecuta el mismo camino que el comando `procesar_lote` (`trabajo::lote` con Rayon) sobre 6 imágenes de prueba (JPEG, PNG y WebP) y tres presets: `comprimir80`, `webp` y `redimensionar50`. Dejó el informe en `src-tauri/INFORME_LOTES.txt`.
+- **Resultados verificados según el informe:**
+  - 36 salidas comprobadas con `magick identify`: ninguna con formato o dimensiones incorrectos.
+  - Permisos 0644 conservados en todas.
+  - Los 6 originales intactos (SHA-256) después de cada pasada.
+  - Una segunda pasada crea 6 archivos nuevos y no toca los anteriores; cada preset acaba con 12 archivos.
+  - Las colisiones de nombre (`grande.jpg` y `grande.png`, `muestra.jpg`/`.png`/`.webp` en WebP) se resuelven con renombrado atómico.
+  - Total de entrada: 34.819.288 bytes por pasada; `comprimir80` deja 3.697.120 bytes (−89,38 %).
+- **Hallazgo:** `degradado.png` **crece** con `comprimir80` (12.836 → 14.114 bytes, −9,96 %). Es el motivo de [D-013](decisiones.md#d-013--archivos-que-crecen-al-comprimir-ya_optimizado).
+- **Límites del lote:** tiempos con compilación `dev` y 8 hilos; no es un benchmark aislado. Son 6 imágenes, no un lote de cientos. `comprimir80` tardó 49,5 s la primera vez y 32,2 s la segunda, y `redimensionar50` 37,8 s y 46,9 s; las diferencias no se han explicado.
+- **Comprobaciones de código del informe:** `cargo test` con 13 pruebas aprobadas, `cargo clippy --all-targets -- -D warnings` sin avisos y `cargo fmt --check` sin diferencias.
+
+### 5. Esta ronda: estado de cada pieza
+
+| Pieza | Estado | Dónde está |
+|---|---|---|
+| Fila con error con estilo propio | Fusionado en `main` | `b06ea81` → `53a8bbd` |
+| Barra quieta en reposo | Fusionado en `main` | `d5e56bc` → `5c7319e` |
+| Sondeo del tema de Omarchy | Fusionado en `main` | `d5e56bc` → `5c7319e` |
+| Lote real (6 imágenes, 3 presets) | Fusionado en `main` | `f013755`, `2045d82` |
+| Icono B en `src-tauri/icons/` | Fusionado en `main` | `f24efe6` |
+| `ya_optimizado` en `api.md` | Fusionado en `main` (contrato); **en curso** en el motor: no hay código en `src-tauri/src/` ni en las ramas Motor y Frontend | `94f0b1a` |
+| Comando `miniatura` en `api.md` | Fusionado en `main` (contrato); **en curso** en el motor | `94f0b1a` |
+| Carga perezosa de miniaturas | **En curso**: depende de `miniatura`; no hay `IntersectionObserver` en `src/` | — |
+| Esta documentación (D-013..D-015, conceptos, esta entrada) | **En curso** hasta fusionarse en `main` | rama `Documentacion` |
+
+### 6. Qué no se ha verificado
+
+- **Motor, `ya_optimizado`:** no implementado todavía; la regla de D-013 es solo contrato. No se ha medido si desactivar el tramado en `degradado.png` reduce el tamaño.
+- **Motor, `miniatura`:** no implementado; no hay medida de tiempo ni de memoria. El coste de D-014 es una estimación.
+- **Icono:** no se ha revisado a tamaño real en la barra de tareas del escritorio ni en el paquete.
+- **Interfaz:** no se ha ejecutado `cargo tauri dev` en esta ronda. La comprobación visual de la fila con error y de la barra quieta sigue pendiente.
+- **Omarchy real:** el sondeo del tema no se ha probado con cambios reales de tema en Omarchy.
+- **Empaquetado:** `cargo tauri build` sigue sin ejecutarse.
+- **Accesibilidad:** el focus trap y el movimiento reducido de la barra y del titular no se han auditado. No hay modales en la app.

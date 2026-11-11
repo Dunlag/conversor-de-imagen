@@ -211,3 +211,92 @@ En el código, `src/sdf.js` genera el campo a partir del texto (con el algoritmo
 Para aprender a reproducirlo: primero dibuja un círculo en un SDF y comprueba que el valor 0,5 cae en el borde; después mezcla dos SDF con `mix(a, b, morph)` y observa cómo se funden.
 
 Relacionado: [decisiones D-012](decisiones.md#d-012--estilo-de-sitio-cli-en-dos-fases).
+
+---
+
+## Data URL
+
+Una **data URL** mete el contenido de un fichero dentro de la propia cadena de texto, con esta forma:
+
+```
+data:[tipo MIME][;base64],<datos>
+```
+
+Ejemplo de una miniatura de 1 píxel (los datos reales son mucho más largos):
+
+```js
+const img = document.createElement('img');
+img.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+```
+
+En este proyecto la usa el comando `miniatura` (ver [D-014](decisiones.md#d-014--miniaturas-como-data-url-generadas-en-rust)):
+
+- **Rust** lee la imagen original, la reduce y la codifica en base64.
+- **La interfaz** recibe una cadena y la pone en `src` de un `<img>`. No necesita permisos de disco ni conoce la ruta real del fichero.
+
+Coste y límites, en resumen:
+
+- El base64 ocupa un **33 % más** que los bytes originales.
+- La cadena viaja por IPC y vive en memoria mientras la imagen esté en el DOM. Por eso las miniaturas son pequeñas.
+- Las imágenes con `data:` requieren `img-src` con `data:` en la CSP. En `tauri.conf.json` ya está (`img-src 'self' data:`).
+
+---
+
+## Carga perezosa con IntersectionObserver
+
+La **carga perezosa** (lazy loading) pide algo solo cuando hace falta. En una lista de cien fotos, pedir cien miniaturas a la vez desperdicia tiempo y memoria: el usuario solo ve unas pocas filas.
+
+`IntersectionObserver` es la API del navegador que avisa **cuando un elemento entra o sale de la pantalla** (o de un contenedor con desplazamiento), sin tener que escuchar el evento de scroll ni calcular posiciones a mano.
+
+```js
+const observador = new IntersectionObserver((entradas) => {
+  for (const entrada of entradas) {
+    if (!entrada.isIntersecting) continue;     // solo cuando la fila se ve
+    observador.unobserve(entrada.target);      // una sola vez por fila
+    pedirMiniatura(entrada.target);            // ilustrativo: llama a invoke('miniatura', ...)
+  }
+}, { rootMargin: '200px' });                   // empieza un poco antes de que aparezca
+
+for (const fila of filas) observador.observe(fila);
+```
+
+Puntos a recordar:
+
+- `rootMargin` adelanta la carga: la miniatura está lista cuando la fila llega a la vista.
+- Al pedir una vez y dejar de observar (`unobserve`), no se repiten llamadas al hacer scroll.
+- Si se quita una fila de la lista, hay que llamar a `disconnect` o `unobserve` para no retener el elemento.
+
+**Estado en el proyecto:** todavía no hay `IntersectionObserver` en `src/`. Está previsto para la lista de miniaturas (ver [D-014](decisiones.md#d-014--miniaturas-como-data-url-generadas-en-rust)) y la lista actual pinta todas las filas a la vez.
+
+---
+
+## Focus trap en modales
+
+Un **modal** es un diálogo que bloquea el resto de la página hasta que se cierra. Para que sea usable con teclado, el **foco** (el elemento que recibe las pulsaciones) debe quedarse **dentro** del diálogo mientras está abierto. Ese es el *focus trap*.
+
+Lo que hace un focus trap:
+
+1. Al abrir, mueve el foco al primer elemento interactivo del diálogo (o al que corresponda).
+2. Con **Tab** y **Shift+Tab**, recorre solo los elementos del diálogo; al salir por el final vuelve al principio y viceversa.
+3. Con **Escape**, cierra el diálogo.
+4. Al cerrar, devuelve el foco al elemento que lo abrió. Sin este paso, quien usa teclado pierde su posición en la página.
+
+Esquema mínimo, ilustrativo:
+
+```js
+function atrapar(dialogo) {
+  const focusables = dialogo.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  const primero = focusables[0];
+  const ultimo = focusables[focusables.length - 1];
+  dialogo.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    if (e.shiftKey && document.activeElement === primero) { e.preventDefault(); ultimo.focus(); }
+    else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primero.focus(); }
+  });
+  primero?.focus();
+}
+```
+
+El elemento `<dialog>` con `showModal()` ya hace parte de este trabajo en los navegadores modernos (bloquea el resto y gestiona el foco). Conviene usarlo antes que escribir el código a mano, y comprobar con teclado que el foco no escapa.
+
+**Estado en el proyecto:** no hay modales en `src/index.html` ni en `src/app.js`. Los diálogos del sistema (elegir archivos y carpeta) los muestra el propio sistema operativo a través del plugin `dialog` y no entran en este caso. El focus trap se aplicará si aparece un diálogo propio.
