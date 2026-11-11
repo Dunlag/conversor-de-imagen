@@ -194,10 +194,10 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
         let permisos = fs::metadata(original).map_err(error_io)?.permissions();
         let mut temporal = NamedTempFile::new_in(carpeta).map_err(error_io)?;
         let mut p = parametros(ajustes, &imagen);
-        let fuente = fs::read(ruta).map_err(error_io)?;
+        let mut fuente = fs::read(ruta).map_err(error_io)?;
         let convertido = if formato != &imagen.formato {
             Some(
-                caesium::convert_in_memory(fuente.clone(), &p, tipo(formato))
+                caesium::convert_in_memory(std::mem::take(&mut fuente), &p, tipo(formato))
                     .map_err(|e| format!("No se pudo convertir la imagen: {e}"))?,
             )
         } else {

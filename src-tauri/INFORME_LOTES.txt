@@ -1,165 +1,164 @@
-Ejemplo permanente: src-tauri/examples/lote.rs
+Medición del motor — 2026-11-11
+Base: main 30bd284 (incluye ce52b34).
+Ejemplo reproducible: src-tauri/examples/tiempos.rs.
 
-Uso:
-mise exec rust -- cargo run --manifest-path src-tauri/Cargo.toml --example lote -- <entrada> <salida> <preset>
+Resultado y decisión
 
-Presets: comprimir80 (formato original, calidad 80); webp (WebP, calidad 80); redimensionar50 (formato original, mitad de ancho y alto, calidad 80).
-Todas usan sufijo _min, si_existe=renombrar, sin_perdida=false, conservar_metadatos=false y sin objetivo de bytes.
-La clasificación de entradas y salidas usa trabajo::info por contenido; el procesamiento invoca trabajo::lote con Rayon, igual que el comando Tauri procesar_lote.
+La hipótesis queda confirmada para COMPRIMIR: la mediana del lote baja de
+41,820 s a 4,086 s (aprox 10,2 veces más rápido; 90,2 % menos espera).
+Optimizar todas las dependencias da 4,176 s, equivalente dentro de la variación
+observada, pero su compilación fría tarda 905,52 s frente a 564,72 s con la
+selección (340,8 s / 38 % menos tiempo de compilación observado).
 
-Resultado: 36 salidas comprobadas con magick identify, ninguna con formato o dimensiones incorrectos, todos los permisos 0644 conservados, 6 originales intactos por SHA256 después de cada pasada.
-Cada segunda pasada creó 6 archivos nuevos y conservó los SHA256 de las 6 salidas anteriores; cada preset acabó con 12 archivos.
-Las colisiones en WebP entre grande.jpg/grande.png y muestra.jpg/muestra.png/muestra.webp también se resolvieron mediante renombrado atómico.
-Observación: degradado.png crece de 12836 a 14114 bytes con comprimir80 (-9,96 % de ahorro); no es un error de formato ni una sobrescritura y se muestra sin ocultarlo.
+Se conserva O3 solo para bibliotecas de imágenes, codecs, compresión y Rayon.
+GTK/Tauri y el código de nuestra aplicación conservan el perfil dev normal.
+Se mantienen los símbolos y comprobaciones de depuración; no se necesita
+cambiar debug=false para obtener esta mejora de ejecución.
+También se evita clonar el archivo completo al convertir: se transfiere el
+Vec original a libcaesium con mem::take (hasta 31 MB de copia evitada por
+conversión del archivo grande, además de reducir el pico de memoria).
 
-Resumen (34819288 bytes de entrada por pasada):
-| preset | tiempo lote pasada 1 (s) | tiempo lote pasada 2 (s) | bytes salida por pasada | ahorro total % |
-|---|---:|---:|---:|---:|
-| comprimir80 | 49.527 | 32.181 | 3697120 | 89.38 |
-| webp | 12.388 | 12.623 | 871286 | 97.50 |
-| redimensionar50 | 37.849 | 46.859 | 891612 | 97.44 |
+Tiempos de ejecución: segundos de pared, sin compilación
 
-Tiempos observados con compilación dev y 8 hilos Rayon; las pruebas y Clippy coincidieron con la primera pasada, por lo que no son un benchmark aislado.
+| Entrada / operación | Bytes entrada | Dev anterior | Dev * O3 | Dev selectivo FINAL | Release |
+|---|---:|---:|---:|---:|---:|
+| grande.jpg | 3463278 | 1.288 | 0.882 | 0.863 | 0.867 |
+| grande.png | 31295808 | 34.212 | 3.180 | 3.234 | 2.537 |
+| ampliada.jpg | 3498530 | 1.502 | 1.079 | 1.118 | 1.030 |
+| paleta.png | 3174304 | 14.164 | 1.247 | 1.260 | 1.041 |
+| Suma secuencial | — | 51.165 | 6.434 | 6.428 | 5.523 |
+| Lote paralelo REAL | — | 41.820 | 4.176 | 4.086 | 3.215 |
 
-Comprobaciones de código (todas con salida 0):
-- cargo build --manifest-path src-tauri/Cargo.toml --example lote: terminado en 25,25 s.
-- cargo test --manifest-path src-tauri/Cargo.toml: 1 prueba IPC y 12 funcionales; 13 aprobadas, 0 fallidas; compilación 11,69 s, pruebas funcionales 1,88 s.
-- cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings: sin advertencias, incluyendo ejemplos y pruebas; terminado en 18,05 s.
-- cargo fmt --manifest-path src-tauri/Cargo.toml --check: salida vacía, código 0.
+Las filas por archivo llaman procesar_archivo individualmente: incluyen
+lectura, compresión, escritura temporal y sync_all, con el paralelismo interno
+normal de los codecs. El total paralelo llama trabajo::lote, el mismo camino
+que procesar_lote: NO es la suma de esas filas y no repite la compresión dentro
+del total cronometrado. El ejemplo mide ambas operaciones por separado.
+Ajustes: formato original, calidad 80, sin_perdida=false, sin redimensión,
+sin objetivo de bytes, sin metadatos, sufijo _min y política renombrar.
 
-Tablas completas y comprobaciones por archivo:
-Verificación del ejemplo lote: mismo camino paralelo trabajo::lote que procesar_lote
+Dev anterior: dos pasadas independientes; mediana de dos = media de ambas.
+Los otros tres perfiles: medianas de tres pasadas INTERCALADAS de los binarios
+ya compilados, con el orden invertido/rotado y sin compilaciones propias en
+paralelo. Las tres muestras del lote son:
 
-Entrada: /tmp/claude-1000/-home-dunlag-Projects-conversor-de-imagen/3bc57bf0-656e-4bcb-b8f2-d4c813747a10/scratchpad/lote
-Salida: /tmp/claude-1000/-home-dunlag-Projects-conversor-de-imagen/3bc57bf0-656e-4bcb-b8f2-d4c813747a10/scratchpad/out/<preset>
-Tiempos internos: únicamente trabajo::lote; tiempos de proceso: incluyen inspección y tabla, sin compilación ni comprobaciones externas.
+- dev_todo: 4.176, 4.250, 3.960 s.
+- selectivo: 4.086, 4.270, 3.939 s.
+- release: 3.215, 3.194, 3.388 s.
+- Dev anterior: 43,413 y 40,227 s.
 
-=== comprimir80, pasada 1 ===
-Preset: comprimir80; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
-| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
-|---|---|---|---|---|---|---:|---:|---:|---|---|
-| degradado.png | degradado_min.png | png | png | 1600x900 | 1600x900 | 12836 | 14114 | -9.96 | 0644/0644 |  |
-| grande.jpg | grande_min.jpg | jpeg | jpeg | 3000x2000 | 3000x2000 | 3463278 | 505916 | 85.39 | 0644/0644 |  |
-| grande.png | grande_min.png | png | png | 3000x2000 | 3000x2000 | 31295808 | 3174304 | 89.86 | 0644/0644 |  |
-| muestra.jpg | muestra_min.jpg | jpeg | jpeg | 240x160 | 240x160 | 7570 | 1083 | 85.69 | 0644/0644 |  |
-| muestra.png | muestra_min.png | png | png | 240x160 | 240x160 | 39350 | 1301 | 96.69 | 0644/0644 |  |
-| muestra.webp | muestra_min.webp | webp | webp | 240x160 | 240x160 | 446 | 402 | 9.87 | 0644/0644 |  |
-Tiempo del lote: 49.527 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/3697120
-Tiempo de proceso: 49.539 s; salida: 0
-Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 0 salidas previas intactas; 6 archivos nuevos.
-  identify degradado_min.png: PNG 1600x900, 14114 bytes, modo 0644
-  identify grande_min.jpg: JPEG 3000x2000, 505916 bytes, modo 0644
-  identify grande_min.png: PNG 3000x2000, 3174304 bytes, modo 0644
-  identify muestra_min.jpg: JPEG 240x160, 1083 bytes, modo 0644
-  identify muestra_min.png: PNG 240x160, 1301 bytes, modo 0644
-  identify muestra_min.webp: WEBP 240x160, 402 bytes, modo 0644
+El equipo no estuvo aislado: no se detuvo la app del usuario para medir;
+no se modificaron prioridades, afinidades ni frecuencia de CPU. Se observaron
+loadavg de aproximadamente 8–15 para 8 hilos lógicos y variación de carga.
+Por eso se intercalaron perfiles y no se usa una pasada aislada para afirmar
+que dev es más rápido que release. En la primera serie el dev selectivo dio
+3,019 s y, durante una ralentización, 8,568 s; esas muestras se conservan en
+los registros, pero la tabla usa la serie intercalada descrita arriba.
+Son mediciones locales orientativas, no garantías para cualquier imagen.
 
-=== comprimir80, pasada 2 ===
-Preset: comprimir80; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
-| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
-|---|---|---|---|---|---|---:|---:|---:|---|---|
-| degradado.png | degradado_min_1.png | png | png | 1600x900 | 1600x900 | 12836 | 14114 | -9.96 | 0644/0644 |  |
-| grande.jpg | grande_min_1.jpg | jpeg | jpeg | 3000x2000 | 3000x2000 | 3463278 | 505916 | 85.39 | 0644/0644 |  |
-| grande.png | grande_min_1.png | png | png | 3000x2000 | 3000x2000 | 31295808 | 3174304 | 89.86 | 0644/0644 |  |
-| muestra.jpg | muestra_min_1.jpg | jpeg | jpeg | 240x160 | 240x160 | 7570 | 1083 | 85.69 | 0644/0644 |  |
-| muestra.png | muestra_min_1.png | png | png | 240x160 | 240x160 | 39350 | 1301 | 96.69 | 0644/0644 |  |
-| muestra.webp | muestra_min_1.webp | webp | webp | 240x160 | 240x160 | 446 | 402 | 9.87 | 0644/0644 |  |
-Tiempo del lote: 32.181 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/3697120
-Tiempo de proceso: 32.191 s; salida: 0
-Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 6 salidas previas intactas; 6 archivos nuevos.
-  identify degradado_min_1.png: PNG 1600x900, 14114 bytes, modo 0644
-  identify grande_min_1.jpg: JPEG 3000x2000, 505916 bytes, modo 0644
-  identify grande_min_1.png: PNG 3000x2000, 3174304 bytes, modo 0644
-  identify muestra_min_1.jpg: JPEG 240x160, 1083 bytes, modo 0644
-  identify muestra_min_1.png: PNG 240x160, 1301 bytes, modo 0644
-  identify muestra_min_1.webp: WEBP 240x160, 402 bytes, modo 0644
+Compilación: segundos de pared
 
-=== webp, pasada 1 ===
-Preset: webp; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
-| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
-|---|---|---|---|---|---|---:|---:|---:|---|---|
-| degradado.png | degradado_min.webp | png | webp | 1600x900 | 1600x900 | 12836 | 8066 | 37.16 | 0644/0644 |  |
-| grande.jpg | grande_min_1.webp | jpeg | webp | 3000x2000 | 3000x2000 | 3463278 | 467310 | 86.51 | 0644/0644 |  |
-| grande.png | grande_min.webp | png | webp | 3000x2000 | 3000x2000 | 31295808 | 394700 | 98.74 | 0644/0644 |  |
-| muestra.jpg | muestra_min_1.webp | jpeg | webp | 240x160 | 240x160 | 7570 | 400 | 94.72 | 0644/0644 |  |
-| muestra.png | muestra_min_2.webp | png | webp | 240x160 | 240x160 | 39350 | 408 | 98.96 | 0644/0644 |  |
-| muestra.webp | muestra_min.webp | webp | webp | 240x160 | 240x160 | 446 | 402 | 9.87 | 0644/0644 |  |
-Tiempo del lote: 12.388 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/871286
-Tiempo de proceso: 12.398 s; salida: 0
-Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 0 salidas previas intactas; 6 archivos nuevos.
-  identify degradado_min.webp: WEBP 1600x900, 8066 bytes, modo 0644
-  identify grande_min_1.webp: WEBP 3000x2000, 467310 bytes, modo 0644
-  identify grande_min.webp: WEBP 3000x2000, 394700 bytes, modo 0644
-  identify muestra_min_1.webp: WEBP 240x160, 400 bytes, modo 0644
-  identify muestra_min_2.webp: WEBP 240x160, 408 bytes, modo 0644
-  identify muestra_min.webp: WEBP 240x160, 402 bytes, modo 0644
+| Perfil | Fría, target vacío | Incremental: ejemplo | Incremental: motor |
+|---|---:|---:|---:|
+| Dev anterior | 246.27 | 2.70 | — |
+| Dev * O3 | 905.52 | 2.83 | — |
+| Dev selectivo FINAL | 564.72 | 2.79 | 8.95 |
+| Release | 815.13 | — | — |
 
-=== webp, pasada 2 ===
-Preset: webp; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
-| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
-|---|---|---|---|---|---|---:|---:|---:|---|---|
-| degradado.png | degradado_min_1.webp | png | webp | 1600x900 | 1600x900 | 12836 | 8066 | 37.16 | 0644/0644 |  |
-| grande.jpg | grande_min_3.webp | jpeg | webp | 3000x2000 | 3000x2000 | 3463278 | 467310 | 86.51 | 0644/0644 |  |
-| grande.png | grande_min_2.webp | png | webp | 3000x2000 | 3000x2000 | 31295808 | 394700 | 98.74 | 0644/0644 |  |
-| muestra.jpg | muestra_min_5.webp | jpeg | webp | 240x160 | 240x160 | 7570 | 400 | 94.72 | 0644/0644 |  |
-| muestra.png | muestra_min_4.webp | png | webp | 240x160 | 240x160 | 39350 | 408 | 98.96 | 0644/0644 |  |
-| muestra.webp | muestra_min_3.webp | webp | webp | 240x160 | 240x160 | 446 | 402 | 9.87 | 0644/0644 |  |
-Tiempo del lote: 12.623 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/871286
-Tiempo de proceso: 12.635 s; salida: 0
-Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 6 salidas previas intactas; 6 archivos nuevos.
-  identify degradado_min_1.webp: WEBP 1600x900, 8066 bytes, modo 0644
-  identify grande_min_3.webp: WEBP 3000x2000, 467310 bytes, modo 0644
-  identify grande_min_2.webp: WEBP 3000x2000, 394700 bytes, modo 0644
-  identify muestra_min_5.webp: WEBP 240x160, 400 bytes, modo 0644
-  identify muestra_min_4.webp: WEBP 240x160, 408 bytes, modo 0644
-  identify muestra_min_3.webp: WEBP 240x160, 402 bytes, modo 0644
+Se compila el ejemplo real enlazado con la biblioteca completa, incluidos
+Tauri y los codecs, con cargo build --example tiempos --offline --locked -j 4.
+Cada perfil frío usa un CARGO_TARGET_DIR independiente inicialmente vacío;
+no se borró ni se usó el target de la app abierta. Los incrementales tocan
+solo la fecha del archivo medido y recompilan, sin cambiar su contenido.
+La medición del motor corresponde a src-tauri/src/trabajo.rs, la del ejemplo
+a examples/tiempos.rs. No se midió el incremental de motor en los otros perfiles.
 
-=== redimensionar50, pasada 1 ===
-Preset: redimensionar50; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
-| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
-|---|---|---|---|---|---|---:|---:|---:|---|---|
-| degradado.png | degradado_min.png | png | png | 1600x900 | 800x450 | 12836 | 3864 | 69.90 | 0644/0644 |  |
-| grande.jpg | grande_min.jpg | jpeg | jpeg | 3000x2000 | 1500x1000 | 3463278 | 148755 | 95.70 | 0644/0644 |  |
-| grande.png | grande_min.png | png | png | 3000x2000 | 1500x1000 | 31295808 | 737566 | 97.64 | 0644/0644 |  |
-| muestra.jpg | muestra_min.jpg | jpeg | jpeg | 240x160 | 120x80 | 7570 | 624 | 91.76 | 0644/0644 |  |
-| muestra.png | muestra_min.png | png | png | 240x160 | 120x80 | 39350 | 547 | 98.61 | 0644/0644 |  |
-| muestra.webp | muestra_min.webp | webp | webp | 240x160 | 120x80 | 446 | 256 | 42.60 | 0644/0644 |  |
-Tiempo del lote: 37.849 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/891612
-Tiempo de proceso: 37.858 s; salida: 0
-Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 0 salidas previas intactas; 6 archivos nuevos.
-  identify degradado_min.png: PNG 800x450, 3864 bytes, modo 0644
-  identify grande_min.jpg: JPEG 1500x1000, 148755 bytes, modo 0644
-  identify grande_min.png: PNG 1500x1000, 737566 bytes, modo 0644
-  identify muestra_min.jpg: JPEG 120x80, 624 bytes, modo 0644
-  identify muestra_min.png: PNG 120x80, 547 bytes, modo 0644
-  identify muestra_min.webp: WEBP 120x80, 256 bytes, modo 0644
+La primera compilación fría anterior se hizo en tmpfs; tras completarse se
+trasladaron sus artefactos al disco del workspace. Un enlace incremental en
+tmpfs había fallado con SIGBUS, por lo que se descartó y se repitió en disco.
+El resto de targets y los incrementales/ejecuciones medidos usan disco.
+Esta diferencia y la carga/temperatura variables impiden atribuir con precisión
+toda la diferencia de compilación exclusivamente al perfil; las cifras son
+los tiempos observados. No hubo limpieza del caché del sistema operativo.
+Con los números observados, * O3 añade unos 11 minutos sobre la referencia;
+la selección añade unos 5 minutos y conserva el incremental del ejemplo en
+aproximadamente 2,8 s (frente a 2,7 s iniciales).
 
-=== redimensionar50, pasada 2 ===
-Preset: redimensionar50; imágenes: 6; hilos Rayon: 8; si_existe: renombrar
-| archivo | salida | formato antes | formato después | dimensiones antes | dimensiones después | bytes antes | bytes después | ahorro % | permisos antes/después | error |
-|---|---|---|---|---|---|---:|---:|---:|---|---|
-| degradado.png | degradado_min_1.png | png | png | 1600x900 | 800x450 | 12836 | 3864 | 69.90 | 0644/0644 |  |
-| grande.jpg | grande_min_1.jpg | jpeg | jpeg | 3000x2000 | 1500x1000 | 3463278 | 148755 | 95.70 | 0644/0644 |  |
-| grande.png | grande_min_1.png | png | png | 3000x2000 | 1500x1000 | 31295808 | 737566 | 97.64 | 0644/0644 |  |
-| muestra.jpg | muestra_min_1.jpg | jpeg | jpeg | 240x160 | 120x80 | 7570 | 624 | 91.76 | 0644/0644 |  |
-| muestra.png | muestra_min_1.png | png | png | 240x160 | 120x80 | 39350 | 547 | 98.61 | 0644/0644 |  |
-| muestra.webp | muestra_min_1.webp | webp | webp | 240x160 | 120x80 | 446 | 256 | 42.60 | 0644/0644 |  |
-Tiempo del lote: 46.859 s; correctos: 6; fallidos: 0; bytes antes/después: 34819288/891612
-Tiempo de proceso: 46.877 s; salida: 0
-Comprobación externa: magick identify confirma formato y dimensiones de las 6 salidas; modos conservados; SHA256 de los 6 originales intactos; 6 salidas previas intactas; 6 archivos nuevos.
-  identify degradado_min_1.png: PNG 800x450, 3864 bytes, modo 0644
-  identify grande_min_1.jpg: JPEG 1500x1000, 148755 bytes, modo 0644
-  identify grande_min_1.png: PNG 1500x1000, 737566 bytes, modo 0644
-  identify muestra_min_1.jpg: JPEG 120x80, 624 bytes, modo 0644
-  identify muestra_min_1.png: PNG 120x80, 547 bytes, modo 0644
-  identify muestra_min_1.webp: WEBP 120x80, 256 bytes, modo 0644
+Rayon y revisión del trabajo
 
-SHA256 de originales ANTES = DESPUÉS (todas las pasadas):
-c65be72b38021062d70d3762963cfc74518a91ecaa7bf7ab1258c2edd60a39e9  degradado.png
-3745d78543f8e159c04afbbcce9eebdcfa9cc287e6757ade1849b658dfbecde1  grande.jpg
-032828bd610d6d3f5742b515fb90cdc999d927038609f80487fac4648ebd10a4  grande.png
-3ee229069629af5b6ada7bbd51dce3953e024e6f759f930ed077dd2548594050  muestra.jpg
-e5181659b212b31bd1c850469eb16b9481e7445ef13e87e0c49f04f8f5ca1939  muestra.png
-aeba5ec6f35da118bfd4da4445624d493ffe02fc3843d15c8fbfe4b2f35f997a  muestra.webp
+- Intel Core i5-8365U: 4 núcleos físicos, 8 hilos lógicos; nproc=8.
+- available_parallelism y rayon::current_num_threads devuelven ambos 8.
+- trabajo::lote usa par_iter; los callbacks muestran varios índices de worker
+  trabajando en el mismo lote, no un bucle secuencial disfrazado.
+- libcaesium tiene parallel habilitado y imagequant usa Rayon internamente;
+  las tareas internas comparten el pool y no requieren crear otro pool de 8.
+- Una comprobación con RAYON_NUM_THREADS=1 dio pool=1, todos los callbacks en
+  worker 0 y lote=9,563 s; es una muestra orientativa bajo carga variable.
+  No se fuerza un número de hilos: se conserva la detección automática de los 8.
+- info/leer_info leen formato, cabecera, dimensiones y metadata del archivo;
+  NO llaman decode() para obtener todos los píxeles. Las cuatro cabeceras
+  completas tardaron unos 4–10 ms; paralelizarlas no explica ni resuelve los
+  40 segundos del lote inicial. No se añade caché de imágenes enormes en RAM.
+- El mutex solo serializa contador y envío del progreso al terminar cada
+  archivo; no abarca lectura, decodificación ni compresión.
+- En conversiones, la propia libcaesium escribe un intermedio en memoria y
+  lo vuelve a decodificar/comprimir; no se reimplementa esa biblioteca aquí.
+  trabajo.rs usa directamente su resultado sin añadir otra compresión, y
+  ahora tampoco conserva una copia completa innecesaria del archivo fuente.
 
-Datos detallados de identificación y hashes de todas las salidas: /tmp/motor-lotes-evidencia.json
+Separar añadir de comprimir
+
+En src/app.js, añadir invoca leer_info y solicita miniaturas; procesar_lote se
+invoca al comprimir. Si la demora reportada ocurrió EXCLUSIVAMENTE al añadir,
+no se puede atribuir a imagequant/mozjpeg ni dar ese gesto por arreglado con
+este cambio: no se ejecutan entonces. La miniatura de grande.png a lado 96,
+en la serie intercalada, tiene medianas de 491 ms en dev final y 277 ms en
+release (el dev anterior ya tenía image/png optimizados: mediana 488 ms).
+No se cambió src/ ni se validó/reinició la ventana gráfica del usuario.
+
+Corpus y conservación
+
+Entrada común: /tmp/motor-perf/entrada.
+- grande.jpg y grande.png son copias de scratchpad/lote/.
+- paleta.png es una copia de scratchpad/out/comprimir80/grande_min.png.
+- ampliada.jpg se generó a partir de grande.jpg con:
+  magick grande.jpg -resize 115% -quality 95 ampliada.jpg
+  El corpus contiene tres archivos de 3–3,5 MB y el PNG original de 31 MB;
+  se documenta la procedencia de la imagen sintética.
+Los SHA256 de las cuatro entradas coinciden antes y después de todas las
+pasadas. Las cuatro salidas individuales son idénticas byte a byte entre
+la primera referencia dev y los tres perfiles intercalados (comparación de
+la primera pasada de cada uno): la optimización no cambia esos resultados.
+Pesos finales: ampliada.jpg 624474; grande.jpg 505916; grande.png 3174304;
+paleta.png 3056748 bytes. Todas las operaciones de esas series terminaron ok.
+
+Comandos para repetir
+
+Base inicial: Cargo.toml de main 30bd284, con O3 solo para image/png/fdeflate/
+zune-jpeg. Final: Cargo.toml actual, tabla profile.dev.package selectiva.
+
+CARGO_TARGET_DIR=<target vacío en disco> cargo build --manifest-path src-tauri/Cargo.toml --example tiempos --offline --locked -j 4
+CARGO_TARGET_DIR=<otro target vacío> cargo --config 'profile.dev.package."*".opt-level=3' build --manifest-path src-tauri/Cargo.toml --example tiempos --offline --locked -j 4
+CARGO_TARGET_DIR=<otro target vacío> cargo build --release --manifest-path src-tauri/Cargo.toml --example tiempos --offline --locked -j 4
+<target>/debug/examples/tiempos <entrada> <salida distinta para cada pasada>
+<target>/release/examples/tiempos <entrada> <salida distinta para cada pasada>
+
+Registros crudos y resumen estructurado: /tmp/motor-perf/, archivos
+*_build.log, *_tiempos*.log, intercalado_*.log, compilacion.json y resumen.json.
+Artefactos de compilación aislados: src-tauri/target/perf/ (ignorados por git).
+No se cerró ni reinició la app del usuario, ni se lanzó otro cargo tauri dev.
+
+Validación final
+
+Con el Cargo.toml final, sin overrides externos de perfil:
+CARGO_TARGET_DIR=src-tauri/target/perf/selectivo cargo test --manifest-path src-tauri/Cargo.toml --offline --locked -j 4
+  Finished test profile in 26.82s.
+  IPC: 1 passed; 0 failed; finished in 0.03s.
+  motor.rs: 16 passed; 0 failed; finished in 0.72s.
+  Doc-tests: 0 failed.
+CARGO_TARGET_DIR=src-tauri/target/perf/selectivo cargo clippy --manifest-path src-tauri/Cargo.toml --offline --locked --all-targets -j 4 -- -D warnings
+  Finished dev profile in 3m 50s; código 0, sin advertencias.
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+  Sin salida; código 0.
+git diff --check
+  Sin salida; código 0.

@@ -26,15 +26,25 @@ regex = "1"
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
 
-# Las vistas previas también deben responder rápido durante `tauri dev`.
-[profile.dev.package.image]
-opt-level = 3
-
-[profile.dev.package.png]
-opt-level = 3
-
-[profile.dev.package.fdeflate]
-opt-level = 3
-
-[profile.dev.package.zune-jpeg]
-opt-level = 3
+# Optimiza imágenes y compresión, conservando la depuración del motor y
+# la compilación rápida de GTK/Tauri (comparativa en INFORME_LOTES.txt).
+[profile.dev.package]
+image = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+libcaesium = { opt-level = 3 }
+imagequant = { opt-level = 3 }
+lodepng = { opt-level = 3 }
+mozjpeg-sys = { opt-level = 3 }
+oxipng = { opt-level = 3 }
+rayon = { opt-level = 3 }
+rayon-core = { opt-level = 3 }
+flate2 = { opt-level = 3 }
+zlib-rs = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+crc32fast = { opt-level = 3 }
+simd-adler32 = { opt-level = 3 }
+libdeflate-sys = { opt-level = 3 }
+libwebp-sys = { opt-level = 3 }
+image-webp = { opt-level = 3 }
