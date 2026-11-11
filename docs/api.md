@@ -54,7 +54,8 @@ Errores: `invoke` rechaza con un string en español, apto para mostrar.
 - `lote:fin` → `{ id_lote, ok, fallidos, bytes_antes, bytes_despues, cancelado }`.
 
 ## Reglas
-- Solo se aceptan rutas a archivos existentes con formato soportado (se comprueba por contenido, no por extensión).
+- Solo se aceptan rutas a **archivos normales** existentes (no tuberías, dispositivos ni directorios; los enlaces simbólicos a archivos normales sí) con formato soportado (se comprueba por contenido, no por extensión).
+- Límite de tamaño decodificado: `ancho × alto` ≤ 100 megapíxeles (`LIMITE_PIXELES`). Por encima, `leer_info` omite la imagen y `procesar_lote`/`miniatura` devuelven error en español («La imagen es demasiado grande (máx. 100 megapíxeles).»). Evita agotar la memoria con archivos manipulados.
 - Nunca se sobrescribe el original salvo `si_existe: "sobrescribir"` explícito.
 - El motor no confía en el frontend: valida rangos de `Ajustes` en Rust.
 
