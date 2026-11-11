@@ -24,6 +24,13 @@ fn leer_info(rutas: Vec<String>) -> Vec<InfoImagen> {
 }
 
 #[tauri::command]
+async fn miniatura(ruta: String, lado: u32) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || trabajo::miniatura(&ruta, lado))
+        .await
+        .map_err(|e| format!("No se pudo generar la miniatura: {e}"))?
+}
+
+#[tauri::command]
 async fn procesar_lote<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     estado: State<'_, Estado>,
@@ -73,7 +80,11 @@ async fn procesar_lote<R: tauri::Runtime>(
                     .filter(|r| r.ok)
                     .map(|r| r.peso_antes)
                     .sum(),
-                bytes_despues: resultados.iter().map(|r| r.peso_despues).sum(),
+                bytes_despues: resultados
+                    .iter()
+                    .filter(|r| r.ok)
+                    .map(|r| r.peso_despues)
+                    .sum(),
                 cancelado: cancelado.load(Ordering::SeqCst),
             },
         );
@@ -139,6 +150,7 @@ pub fn run() {
         .manage(Estado::default())
         .invoke_handler(tauri::generate_handler![
             leer_info,
+            miniatura,
             procesar_lote,
             cancelar_lote,
             leer_ajustes,
@@ -166,6 +178,7 @@ mod pruebas_ipc {
             .manage(Estado::default())
             .invoke_handler(tauri::generate_handler![
                 leer_info,
+                miniatura,
                 procesar_lote,
                 cancelar_lote,
                 leer_ajustes,
@@ -196,6 +209,11 @@ mod pruebas_ipc {
             invocar("leer_info", json!({"rutas": ["/no/existe"]})).unwrap(),
             json!([])
         );
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/muestra.jpg");
+        let url = invocar("miniatura", json!({"ruta": fixture, "lado": 96})).unwrap();
+        assert!(url.as_str().unwrap().starts_with("data:image/jpeg;base64,"));
+        assert!(invocar("miniatura", json!({"ruta": "/no/existe", "lado": 96})).is_err());
         let fin = Arc::new(Mutex::new(None));
         let recibido = fin.clone();
         app.listen("lote:fin", move |evento| {
@@ -215,5 +233,32 @@ mod pruebas_ipc {
         assert_eq!(evento["cancelado"], false);
         assert_eq!(evento["ok"], 0);
         assert!(invocar("cancelar_lote", json!({"idLote": "prueba-ipc"})).is_ok());
+        let carpeta = tempfile::tempdir().unwrap();
+        let ruta = carpeta.path().join("degradado.jpg");
+        let imagen = image::RgbImage::from_fn(256, 128, |x, y| {
+            image::Rgb([x as u8, (x / 2 + y) as u8, (y * 2) as u8])
+        });
+        image::codecs::jpeg::JpegEncoder::new_with_quality(
+            std::fs::File::create(&ruta).unwrap(),
+            20,
+        )
+        .encode_image(&imagen)
+        .unwrap();
+        let resultados = invocar(
+            "procesar_lote",
+            json!({
+                "rutas": [ruta], "ajustes": Ajustes { calidad: 100, ..Ajustes::default() },
+                "idLote": "optimizado-ipc"
+            }),
+        )
+        .unwrap();
+        assert_eq!(resultados[0]["ya_optimizado"], true);
+        let evento = fin.lock().unwrap().clone().unwrap();
+        assert_eq!(evento["ok"], 1);
+        assert_eq!(evento["bytes_antes"], evento["bytes_despues"]);
+        assert_eq!(
+            evento["bytes_antes"],
+            std::fs::metadata(&ruta).unwrap().len()
+        );
     }
 }

@@ -103,6 +103,7 @@ pub struct ResultadoArchivo {
     pub ruta: String,
     pub salida: String,
     pub ok: bool,
+    pub ya_optimizado: bool,
     pub peso_antes: u64,
     pub peso_despues: u64,
     pub error: Option<String>,
