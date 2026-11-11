@@ -9,6 +9,7 @@ const real = {
   leerAjustes: () => T.core.invoke('leer_ajustes'),
   guardarAjustes: (ajustes) => T.core.invoke('guardar_ajustes', { ajustes }),
   leerTemaOmarchy: () => T.core.invoke('leer_tema_omarchy'),
+  miniatura: (ruta, lado) => T.core.invoke('miniatura', { ruta, lado }),
   // Devuelve la función para desuscribirse.
   alProgreso: (cb) => T.event.listen('lote:progreso', (e) => cb(e.payload)).then((f) => f),
   alFin: (cb) => T.event.listen('lote:fin', (e) => cb(e.payload)).then((f) => f),
@@ -34,6 +35,7 @@ const pesos = new Map(); // ruta -> InfoImagen simulada
 const cancelados = new Set();
 let ajustesMock = null;
 
+const hash = (t) => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 function inventar(nombre, peso, ancho, alto) {
   const ext = (nombre.split('.').pop() || 'png').toLowerCase();
@@ -54,11 +56,12 @@ const mock = {
       await pausa(450);
       const info = pesos.get(ruta);
       const falla = info.nombre.includes('corrupta');
+      const ya = !falla && info.nombre.includes('degradado'); // como el motor: pesaría más → no se escribe nada
       const ratio = ajustes.sin_perdida ? 0.8 : 0.15 + (1 - ajustes.calidad / 100) * 0.5;
-      const peso_despues = falla ? 0 : Math.round(info.peso * ratio);
+      const peso_despues = falla ? 0 : ya ? info.peso : Math.round(info.peso * ratio);
       const fmt = ajustes.formato === 'original' ? info.formato : ajustes.formato;
-      const r = { ruta, salida: falla ? null : ruta.replace(/\.\w+$/, `${ajustes.salida.sufijo}.${fmt === 'jpeg' ? 'jpg' : fmt}`),
-        ok: !falla, peso_antes: info.peso, peso_despues, error: falla ? 'No se pudo decodificar la imagen.' : null };
+      const r = { ruta, salida: falla ? null : ya ? ruta : ruta.replace(/\.\w+$/, `${ajustes.salida.sufijo}.${fmt === 'jpeg' ? 'jpg' : fmt}`),
+        ok: !falla, peso_antes: info.peso, peso_despues, ya_optimizado: ya, error: falla ? 'No se pudo decodificar la imagen.' : null };
       if (falla) fallidos++; else { antes += r.peso_antes; despues += peso_despues; }
       resultados.push(r);
       emitir('progreso', { id_lote: idLote, hechos: i + 1, total: rutas.length, resultado: r });
@@ -68,6 +71,17 @@ const mock = {
     return resultados;
   },
   cancelarLote: async (idLote) => { cancelados.add(idLote); },
+  // SVG de color según la ruta (como el motor: data URL, rechaza si no es imagen).
+  miniatura: async (ruta, lado) => {
+    await pausa(150 + (hash(ruta) % 250));
+    if (ruta.includes('corrupta')) throw 'No se pudo decodificar la imagen.';
+    const base = ruta.replace(/_min(?=\.)/, '').replace(/\.\w+$/, '');
+    const i = [...pesos.values()].find((x) => x.ruta.replace(/\.\w+$/, '') === base); // el resultado comparte dimensiones con el original (mock)
+    const h = hash(base) % 360, w = i?.ancho || 4, a = i?.alto || 3;
+    const k = Math.min(1, lado / Math.max(w, a));
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.max(1, Math.round(w * k))}" height="${Math.max(1, Math.round(a * k))}" viewBox="0 0 ${w} ${a}"><rect width="100%" height="100%" fill="hsl(${h} 70% 55%)"/><circle cx="${w * .7}" cy="${a * .35}" r="${Math.min(w, a) * .18}" fill="hsl(${(h + 60) % 360} 80% 80%)"/><path d="M0 ${a} L${w * .4} ${a * .5} L${w * .65} ${a * .8} L${w * .8} ${a * .6} L${w} ${a} Z" fill="hsl(${h} 60% 30%)"/></svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  },
   leerAjustes: async () => ajustesMock,
   guardarAjustes: async (a) => { ajustesMock = a; },
   // Tema de ejemplo (Tokyo Night, aprox.) para ver el modo Omarchy: añade ?omarchy a la URL.
@@ -95,7 +109,7 @@ const mock = {
   },
   // Lote de ejemplo para pruebas visuales: añade ?demo a la URL.
   demo: () => [['paisaje.jpg', 4812345, 4032, 3024], ['logo.png', 312450, 1024, 1024], ['captura-pantalla.png', 2204000, 2560, 1440],
-    ['retrato.webp', 905000, 3000, 2000], ['icono-pequeno.gif', 18200, 128, 128], ['corrupta.tiff', 1200000, 0, 0]]
+    ['retrato.webp', 905000, 3000, 2000], ['icono-pequeno.gif', 18200, 128, 128], ['degradado.jpg', 640000, 1920, 1080], ['corrupta.tiff', 1200000, 0, 0]]
     .map(([n, p, a, h]) => { const i = inventar(n, p, a, h); pesos.set(i.ruta, i); return i.ruta; }),
 };
 

@@ -3,7 +3,8 @@ import { crearTitular, crearBarra } from './fluido.js';
 import { aplicarTema, TEMAS } from './tema.js';
 import { huellaTema } from './tema-puro.js';
 import { formatearPeso } from './nucleo/formato.js';
-import { porcentajeAhorro, resumenLote, tituloFinal } from './nucleo/ahorro.js';
+import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado } from './nucleo/ahorro.js';
+import { cargarMiniatura, observarMiniatura } from './miniaturas.js';
 import { ajustesPorDefecto, validarAjustes } from './nucleo/ajustes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -89,23 +90,29 @@ function pintarLista() {
   let buenas = 0; // las filas con error no consumen color: c1..c6 de las buenas no se desplazan
   ul.replaceChildren(...estado.archivos.map((f) => {
     const r = f.resultado;
-    const li = el('li', 'fila' + (f.enCurso ? ' trabajando' : r ? (r.ok ? ` hecho c${1 + (buenas++ % 6)}` : ' fallo') : ''));
+    const ya = !!(r?.ok && r.ya_optimizado); // neutra: no consume color de «hecho» ni cuenta como ahorro
+    const li = el('li', 'fila' + (f.enCurso ? ' trabajando' : ya ? ' hecho ya-optimizado' : r ? (r.ok ? ` hecho c${1 + (buenas++ % 6)}` : ' fallo') : ''));
     // Animación de un solo uso (entrada o barrido): pintarLista reconstruye todo y no debe repetirla en cada fila.
     if (f.anim) { li.classList.add(f.anim); li.style.setProperty('--i', f.orden ?? 0); f.anim = null; }
     const nombre = el('div', 'nombre', f.nombre);
     // Texto, nunca HTML: nombres y errores vienen de Rust.
     if (r && !r.ok) nombre.append(el('small', '', r.error ?? 'Error desconocido.'));
-    else if (r?.salida) nombre.append(el('small', '', `→ ${r.salida}`));
+    else if (r?.salida && !ya) nombre.append(el('small', '', `→ ${r.salida}`));
     const dims = f.ancho ? `${f.ancho} × ${f.alto}` : '—';
-    const peso = r?.ok ? `${formatearPeso(r.peso_antes)} → ${formatearPeso(r.peso_despues)}` : formatearPeso(f.peso);
+    const peso = r?.ok && !ya ? `${formatearPeso(r.peso_antes)} → ${formatearPeso(r.peso_despues)}` : formatearPeso(f.peso);
     const cola = el('div', 'cola');
-    const pct = r?.ok ? porcentajeAhorro(r.peso_antes, r.peso_despues) : null;
-    cola.append(pct === null ? el('span', 'mudo', f.enCurso ? '…' : r && !r.ok ? '✕ Error' : '') : el('span', 'chip', pct >= 0 ? `−${pct}%` : `+${-pct}%`));
+    const pct = r?.ok && !ya ? porcentajeAhorro(r.peso_antes, r.peso_despues) : null;
+    cola.append(ya ? el('span', 'chip-neutro', 'Ya optimizado · sin cambios') : pct === null ? el('span', 'mudo', f.enCurso ? '…' : r && !r.ok ? '✕ Error' : '') : el('span', 'chip', pct >= 0 ? `−${pct}%` : `+${-pct}%`));
     const quitar = el('button', 'quitar', '✕');
     quitar.type = 'button'; quitar.setAttribute('aria-label', `Quitar ${f.nombre}`); quitar.disabled = estado.procesando;
     quitar.addEventListener('click', () => { estado.archivos = estado.archivos.filter((x) => x !== f); pintarLista(); });
     cola.append(quitar);
-    li.append(nombre, el('div', '', f.formato.toUpperCase()), el('div', '', dims), el('div', '', peso), cola);
+    const mini = el('button', 'mini'); mini.type = 'button'; mini.dataset.ruta = f.ruta;
+    mini.setAttribute('aria-label', `Vista previa de ${f.nombre}`); mini.addEventListener('click', () => abrirVista(f, mini));
+    observarMiniatura(mini);
+    li.addEventListener('click', (e) => { if (!e.target.closest('button')) abrirVista(f, mini); });
+    const celda = el('div', 'celda-nombre'); celda.append(mini, nombre);
+    li.append(celda, el('div', '', f.formato.toUpperCase()), el('div', '', dims), el('div', '', peso), cola);
     return li;
   }));
   const hay = estado.archivos.length > 0;
@@ -128,6 +135,48 @@ async function anadir(rutas) {
 }
 $('vaciar').addEventListener('click', () => { estado.archivos = []; pintarLista(); $('estado').textContent = 'Listo.'; nuevaBarra(); $('pct').textContent = '0%'; reiniciarResumen(); });
 $('anadir').addEventListener('click', async () => { try { await anadir(await api.elegirArchivos()); } catch (e) { mostrarError(e); } });
+
+// ───── Vista previa (<dialog> modal nativo: foco atrapado, Escape y role=dialog) ─────
+const vista = $('vista');
+let tokenVista = 0, rutaVista = null;
+function columna(titulo, pie) {
+  const c = el('figure', 'vista-col'); const img = el('div', 'vista-img cargando', 'Cargando…');
+  c.append(el('figcaption', '', titulo), img, el('p', 'vista-pie', pie));
+  return { c, img };
+}
+function cargarGrande(caja, ruta, token) {
+  cargarMiniatura(ruta, 1200, { urgente: true }).then((url) => {
+    if (token !== tokenVista) return;
+    const i = el('img'); i.alt = ''; i.src = url; caja.replaceChildren(i); caja.classList.remove('cargando');
+  }).catch((e) => { if (token === tokenVista) { caja.textContent = typeof e === 'string' ? e : 'No se pudo cargar la imagen.'; caja.classList.remove('cargando'); } });
+}
+function abrirVista(f, _origen) {
+  const token = ++tokenVista, r = f.resultado;
+  rutaVista = f.ruta;
+  $('vista-titulo').textContent = f.nombre;
+  const orig = columna('Original', `${f.ancho ? `${f.ancho} × ${f.alto} · ` : ''}${formatearPeso(r?.ok ? r.peso_antes : f.peso)}`);
+  const cols = [orig];
+  if (hayResultado(r)) {
+    const pct = porcentajeAhorro(r.peso_antes, r.peso_despues);
+    const res = columna('Resultado', `${formatearPeso(r.peso_despues)}${pct === null ? '' : ` · ${pct >= 0 ? `−${pct}` : `+${-pct}`}%`}`);
+    cols.push(res); cargarGrande(res.img, r.salida, token);
+  } else if (r?.ok && r.ya_optimizado) orig.c.append(el('p', 'chip-neutro', 'Ya optimizado · sin cambios'));
+  cargarGrande(orig.img, f.ruta, token);
+  $('vista-cuerpo').className = `vista-cuerpo${cols.length > 1 ? ' doble' : ''}`;
+  $('vista-cuerpo').replaceChildren(...cols.map((x) => x.c));
+  if (!vista.open) vista.showModal();
+  $('vista-cerrar').focus();
+}
+// Devuelve el foco a la miniatura de la misma fila (la lista se reconstruye, así que se busca por ruta).
+vista.addEventListener('close', () => {
+  tokenVista++;
+  const m = [...document.querySelectorAll('.mini')].find((b) => b.dataset.ruta === rutaVista);
+  (m ?? $('anadir')).focus();
+});
+$('vista-cerrar').addEventListener('click', () => vista.close());
+// Trampa de foco: el único elemento enfocable es «Cerrar»; sin esto, Tab saldría a la interfaz del navegador.
+vista.addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); $('vista-cerrar').focus(); } });
+vista.addEventListener('click', (e) => { if (e.target === vista) vista.close(); }); // clic en el fondo
 
 // ───── Errores y progreso ─────
 function mostrarError(e) { const p = $('error'); p.textContent = typeof e === 'string' ? e : (e?.message ?? 'Error desconocido.'); p.hidden = false; }
@@ -189,7 +238,7 @@ $('comprimir').addEventListener('click', async () => {
     if (cancelado) { setProgreso(100 * resultados.length / lote.length); barra.detener(); } else setProgreso(100, true);
     titular.cambiar(tituloFinal(s, cancelado), { rafagas: false });
     $('s-archivos').textContent = String(s.hechos); $('s-ahorrado').textContent = formatearPeso(s.ahorrados); $('stats').hidden = false;
-    $('estado').textContent = `${cancelado ? 'CANCELADO. ' : ''}${s.hechos} comprimidas${s.fallidos ? `, ${s.fallidos} con error` : ''}. Ahorrado: ${formatearPeso(s.ahorrados)}${s.porcentaje === null ? '' : ` (${s.porcentaje}%)`}.`;
+    $('estado').textContent = `${cancelado ? 'CANCELADO. ' : ''}${s.hechos} comprimidas${s.fallidos ? `, ${s.fallidos} con error` : ''}${s.yaOptimizados ? `, ${s.yaOptimizados} YA OPTIMIZADOS` : ''}. Ahorrado: ${formatearPeso(s.ahorrados)}${s.porcentaje === null ? '' : ` (${s.porcentaje}%)`}.`;
   } catch (e) {
     mostrarError(e); $('estado').textContent = 'El lote ha fallado.'; titular.cambiar('FALLÓ', { rafagas: false }); barra.detener();
   } finally {
