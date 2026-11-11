@@ -47,8 +47,11 @@
       </fieldset>
 
       <div class="campo-g">
-        <label for="calidad">Calidad <output id="calidad-v">80</output></label>
-        <input type="range" id="calidad" min="1" max="100" step="1">
+        <label for="calidad-n">Calidad (1–100)</label>
+        <div class="fila-calidad">
+          <input type="range" id="calidad" min="1" max="100" step="1" aria-label="Calidad, deslizador">
+          <input type="number" id="calidad-n" min="1" max="100" step="1" inputmode="numeric">
+        </div>
         <pre id="tira-calidad" class="tira" aria-hidden="true"></pre>
         <label class="check-l"><input type="checkbox" id="sin_perdida"> Sin pérdida</label>
       </div>

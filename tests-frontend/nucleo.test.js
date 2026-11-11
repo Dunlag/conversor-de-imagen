@@ -98,6 +98,7 @@ test('limitarConcurrencia nunca pasa del máximo y completa todo', async () => {
 import { crearEstimador, TOPE } from '../src/nucleo/progreso.js';
 import { dimensionesResultantes, escalaDibujo } from '../src/nucleo/redimension.js';
 import { tiraCalidad } from '../src/nucleo/ascii.js';
+import { parsearCalidad, esCalidadExacta, ajustarCalidad } from '../src/nucleo/calidad.js';
 import { segmentosEncendidos } from '../src/nucleo/medidor.js';
 
 test('progreso: monótono, nunca >TOPE por archivo en curso y converge sin llegar a 1', () => {
@@ -154,4 +155,32 @@ test('medidor segmentado', () => {
   assert.equal(segmentosEncendidos(1), 1);
   assert.equal(segmentosEncendidos(100), 6);
   assert.equal(segmentosEncendidos(1e9), 12);
+});
+
+test('calidad: parseo, clamp, exactitud y flechas', () => {
+  assert.equal(parsearCalidad(''), null);
+  assert.equal(parsearCalidad('  '), null);
+  assert.equal(parsearCalidad('abc'), null);
+  assert.equal(parsearCalidad('0'), 1);
+  assert.equal(parsearCalidad('150'), 100);
+  assert.equal(parsearCalidad('-5'), 1);
+  assert.equal(parsearCalidad('72.6'), 73);
+  assert.equal(parsearCalidad(' 42 '), 42);
+  assert.equal(esCalidadExacta('5'), true);
+  assert.equal(esCalidadExacta('0'), false);
+  assert.equal(esCalidadExacta('150'), false);
+  assert.equal(esCalidadExacta(''), false);
+  assert.equal(ajustarCalidad(100, 1), 100);
+  assert.equal(ajustarCalidad(5, -10), 1);
+  assert.equal(ajustarCalidad(50, 10), 60);
+  assert.equal(ajustarCalidad(NaN, 1), 2);
+});
+
+test('tira ASCII: longitud exacta con cualquier ancho y q=100 todo denso', () => {
+  for (const w of [1, 7, 32, 80, 137, 300]) {
+    for (const q of [0, 1, 37, 99, 100]) assert.equal(tiraCalidad(q, false, w).length, w);
+    assert.equal(tiraCalidad(100, false, w), '@'.repeat(w));
+    assert.equal(tiraCalidad(50, true, w), '@'.repeat(w));
+  }
+  assert.ok(tiraCalidad(99.5, false, 80).includes('@')); // cerca de 100 casi todo denso, sin salto
 });

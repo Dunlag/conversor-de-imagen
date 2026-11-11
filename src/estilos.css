@@ -197,7 +197,7 @@ legend { float: left; width: 100%; } legend + * { clear: both; }
   67% { text-shadow: 2px 0 var(--glitch-rojo-suave), -2px 0 var(--glitch-azul-suave); transform: none; }
   100% { text-shadow: none; transform: none; }
 }
-.tira { margin: 0; font: 600 14px/1 var(--mono); letter-spacing: 0; white-space: pre; overflow: hidden; width: 32ch; border: 2px solid var(--tinta); padding: 4px 6px; box-sizing: content-box; text-transform: none; }
+.tira { margin: 0; font: 600 14px/1 var(--mono); letter-spacing: 0; white-space: pre; overflow: hidden; width: 100%; border: 2px solid var(--tinta); padding: 4px 6px; box-sizing: border-box; letter-spacing: var(--tira-ls, 0); text-transform: none; }
 .medidor { display: flex; gap: 3px; align-items: center; width: 100%; }
 .medidor span { flex: 1; height: 14px; border: 2px solid var(--tinta); }
 .medidor span.on { background: var(--tinta); }
@@ -208,3 +208,9 @@ legend { float: left; width: 100%; } legend + * { clear: both; }
 .redim-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .mini-barra { border-width: 2px; }
 .dims-redim { margin: 0; font-weight: 600; text-transform: none; }
+
+.fila-calidad { display: flex; gap: 14px; align-items: center; width: 100%; }
+.campo-g .fila-calidad input[type=range] { flex: 1; width: auto; min-width: 0; }
+.campo-g .fila-calidad input[type=number] { width: 72px; flex: none; text-align: right; }
+.campo-g input[type=number]:disabled { opacity: .45; }
+.sonda-ch { display: inline-block; width: 1ch; height: 0; overflow: hidden; } /* mide el ancho de un carácter mono */

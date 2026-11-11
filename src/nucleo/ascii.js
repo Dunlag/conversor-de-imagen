@@ -9,8 +9,8 @@ export function tiraCalidad(nivel, sinPerdida = false, ancho = 32) {
   const q = Math.min(100, Math.max(0, nivel)) / 100;
   let s = '';
   for (let i = 0; i < ancho; i++) {
-    // el detalle (variación entre columnas) crece con q; a q=0 todo es espacio
-    const v = q * max + (ruido(i) - 0.5) * 2 * max * 0.35 * Math.min(1, q * 2);
+    // el detalle (variación entre columnas) crece con q (a q=0 todo es espacio) y se apaga al acercarse a q=100: ahí, todo denso
+    const v = q * max + (ruido(i) - 0.5) * 2 * max * 0.35 * Math.min(1, q * 2) * Math.min(1, (1 - q) * 10);
     s += RAMPA[Math.min(max, Math.max(0, Math.round(v)))];
   }
   return s;

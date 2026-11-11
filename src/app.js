@@ -5,6 +5,7 @@ import { huellaTema } from './tema-puro.js';
 import { formatearPeso } from './nucleo/formato.js';
 import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado } from './nucleo/ahorro.js';
 import { crearEstimador } from './nucleo/progreso.js';
+import { parsearCalidad, esCalidadExacta, ajustarCalidad } from './nucleo/calidad.js';
 import { crearTira } from './efectos/ascii.js';
 import { crearVistaRedim } from './efectos/redim.js';
 import { crearMedidor } from './efectos/medidor.js';
@@ -80,7 +81,7 @@ function leerFormulario() {
   };
 }
 function pintarFormulario(a) {
-  marcar('formato', a.formato); $('calidad').value = a.calidad; $('sin_perdida').checked = a.sin_perdida;
+  marcar('formato', a.formato); $('calidad').value = a.calidad; $('calidad-n').value = a.calidad; $('sin_perdida').checked = a.sin_perdida;
   $('objetivo').value = a.tamano_objetivo ? Math.round(a.tamano_objetivo / 1024) : '';
   const r = a.redimension; marcar('modo', r.modo);
   $('valor').value = r.valor ?? ''; $('r-ancho').value = r.ancho ?? ''; $('r-alto').value = r.alto ?? '';
@@ -88,8 +89,7 @@ function pintarFormulario(a) {
   marcar('existe', a.si_existe); actualizarFormulario();
 }
 function actualizarFormulario() {
-  $('calidad-v').textContent = $('calidad').value;
-  $('calidad').disabled = $('sin_perdida').checked;
+  $('calidad').disabled = $('calidad-n').disabled = $('sin_perdida').checked;
   const modo = radio('modo');
   const ver = (ids, v) => ids.forEach((id) => { $(id).hidden = !v; });
   ver(['l-valor', 'valor'], ['porcentaje', 'ancho', 'alto'].includes(modo));
@@ -99,6 +99,19 @@ function actualizarFormulario() {
   $('aviso-sobrescribir').hidden = radio('existe') !== 'sobrescribir';
   actualizarEfectos();
 }
+// Calidad: slider y campo numérico se sincronizan; el slider sigue siendo la fuente de verdad (vacío mientras se teclea no rompe nada).
+$('calidad').addEventListener('input', () => { $('calidad-n').value = $('calidad').value; });
+$('calidad-n').addEventListener('input', () => { if (esCalidadExacta($('calidad-n').value)) $('calidad').value = $('calidad-n').value; });
+const confirmarCalidad = () => { const v = parsearCalidad($('calidad-n').value) ?? Number($('calidad').value); $('calidad').value = $('calidad-n').value = v; $('calidad').dispatchEvent(new Event('input', { bubbles: true })); };
+$('calidad-n').addEventListener('change', confirmarCalidad);
+$('calidad-n').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); confirmarCalidad(); }
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    $('calidad-n').value = ajustarCalidad(parsearCalidad($('calidad-n').value) ?? Number($('calidad').value), (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
+    $('calidad-n').dispatchEvent(new Event('input', { bubbles: true }));
+  }
+});
 $('ajustes').addEventListener('input', actualizarFormulario);
 $('ajustes').addEventListener('change', actualizarFormulario);
 $('elegir-carpeta').addEventListener('click', async () => {
