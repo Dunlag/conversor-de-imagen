@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { limitarConcurrencia } from '../src/nucleo/cola.js';
 import { formatearPeso } from '../src/nucleo/formato.js';
-import { porcentajeAhorro, resumenLote } from '../src/nucleo/ahorro.js';
+import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado } from '../src/nucleo/ahorro.js';
 import { ajustesPorDefecto, validarAjustes } from '../src/nucleo/ajustes.js';
 import { resolverTema } from '../src/tema-puro.js';
 
@@ -62,4 +63,34 @@ test('huellaTema: igual si no cambia (aunque cambie el orden de claves) y distin
   assert.notEqual(huellaTema('sistema', o, false), huellaTema('claro', o, false));
   assert.notEqual(huellaTema('sistema', null, true), huellaTema('sistema', null, false)); // sin Omarchy manda el SO
   assert.equal(huellaTema('oscuro', o, true), huellaTema('oscuro', null, false)); // fijo: Omarchy no cuenta
+});
+
+test('resumenLote: ya_optimizado cuenta 0 bytes y se menciona aparte', () => {
+  const r = resumenLote([
+    { ok: true, peso_antes: 1000, peso_despues: 400 },
+    { ok: true, peso_antes: 700, peso_despues: 700, ya_optimizado: true },
+  ]);
+  assert.deepEqual([r.hechos, r.yaOptimizados, r.ahorrados, r.porcentaje], [1, 1, 600, 60]);
+  const solo = resumenLote([{ ok: true, peso_antes: 700, peso_despues: 700, ya_optimizado: true }]);
+  assert.equal(solo.ahorrados, 0);
+  assert.equal(tituloFinal(solo, false), 'SIN CAMBIOS');
+  assert.equal(tituloFinal(resumenLote([{ ok: false }]), false), 'FALLÓ');
+});
+
+test('hayResultado', () => {
+  assert.equal(hayResultado({ ok: true, salida: '/b/x.webp', ya_optimizado: false }), true);
+  assert.equal(hayResultado({ ok: true, salida: '/a/x.png', ya_optimizado: true }), false);
+  assert.equal(hayResultado({ ok: false, salida: null }), false);
+  assert.equal(hayResultado(null), false);
+});
+
+test('limitarConcurrencia nunca pasa del máximo y completa todo', async () => {
+  const lim = limitarConcurrencia(4);
+  let activas = 0, pico = 0;
+  const tarea = (n) => lim(async () => { activas++; pico = Math.max(pico, activas); await new Promise((r) => setTimeout(r, 5)); activas--; return n; });
+  const res = await Promise.all(Array.from({ length: 20 }, (_, n) => tarea(n)));
+  assert.equal(pico, 4);
+  assert.deepEqual(res, Array.from({ length: 20 }, (_, n) => n));
+  await assert.rejects(lim(() => { throw new Error('x'); }), /x/);
+  assert.equal(await lim(() => 7), 7); // un fallo no bloquea la cola
 });

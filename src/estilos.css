@@ -163,3 +163,27 @@ legend { float: left; width: 100%; } legend + * { clear: both; }
 .progreso-g { min-width: 0; }
 .pie { grid-template-columns: minmax(0, 1fr) auto; }
 .stat b { white-space: nowrap; }
+
+/* Miniaturas y vista previa */
+.celda-nombre { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.celda-nombre .nombre { min-width: 0; flex: 1; }
+.mini { flex: none; width: 56px; height: 56px; border: 2px solid var(--tinta); background: var(--info); color: var(--tinta); display: grid; place-items: center; overflow: hidden; }
+.mini img, .vista-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mini.cargando { background: repeating-linear-gradient(135deg, var(--papel) 0 6px, var(--info) 6px 12px); } /* estado plano, sin animación */
+.mini.sin-miniatura { font-weight: 600; }
+.fila { cursor: pointer; }
+.fila.ya-optimizado { background: var(--info); color: var(--tinta); }
+.chip-neutro { border: 2px solid var(--tinta); background: var(--papel); color: var(--tinta); padding: 1px 6px; font-size: 10px; font-weight: 600; line-height: 1.2; letter-spacing: .04em; white-space: normal; }
+.vista { border: 2px solid var(--tinta); background: var(--papel); color: var(--tinta); padding: 16px; width: min(1100px, 94vw); max-height: 94vh; font: inherit; text-transform: uppercase; }
+.vista::backdrop { background: rgba(0, 0, 0, .7); }
+.vista-cab { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 2px solid var(--tinta); padding-bottom: 10px; margin-bottom: 12px; }
+.vista-titulo { margin: 0; font: 400 28px/1 var(--titular); text-transform: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vista-cuerpo { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.vista-cuerpo.doble { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.vista-col { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.vista-col figcaption { font-weight: 600; letter-spacing: .08em; color: var(--tinta-suave); }
+.vista-img { border: 2px solid var(--tinta); background: var(--info); min-height: 120px; max-height: 66vh; display: grid; place-items: center; overflow: hidden; text-transform: none; padding: 0; }
+.vista-img img { object-fit: contain; width: auto; height: auto; max-width: 100%; max-height: 66vh; }
+.vista-pie { margin: 0; font-weight: 600; }
+@media (max-width: 700px) { .vista-cuerpo.doble { grid-template-columns: minmax(0, 1fr); } }
+.vista-col .chip-neutro { align-self: start; }
