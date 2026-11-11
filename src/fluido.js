@@ -404,10 +404,10 @@ export function crearBarra({ alto = 64 } = {}) {
 
   return {
     el,
-    // frac: 0..1. Cada avance provoca una pequeña salpicadura.
-    fijar(frac) {
+    // frac: 0..1. Un avance provoca una pequeña salpicadura (salpicar=false para el avance continuo estimado).
+    fijar(frac, salpicar = true) {
       e.modo = 'lote'; e.vacia = false; // arranca (o continúa) la animación del lote
-      if (frac > e.objetivo) e.splash = 1;
+      if (salpicar && frac > e.objetivo) e.splash = 1;
       e.objetivo = Math.min(1, Math.max(0, frac));
       if (relleno) { e.llenado = e.objetivo; relleno.style.width = ratioRelleno(); }
       if (reducido()) { e.llenado = e.objetivo; pintar(performance.now()); }

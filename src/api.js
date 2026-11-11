@@ -48,24 +48,28 @@ const mock = {
     await pausa(120);
     return rutas.filter((r) => pesos.has(r)).map((r) => pesos.get(r));
   },
+  // Simula rayon: hasta `hilos` archivos a la vez, cada uno tarda según su peso y los eventos llegan al terminar.
   procesarLote: async (rutas, ajustes, idLote) => {
+    const hilos = navigator.hardwareConcurrency || 4;
     const resultados = [];
-    let antes = 0, despues = 0, fallidos = 0;
-    for (const [i, ruta] of rutas.entries()) {
-      if (cancelados.has(idLote)) break;
-      await pausa(450);
-      const info = pesos.get(ruta);
-      const falla = info.nombre.includes('corrupta');
-      const ya = !falla && info.nombre.includes('degradado'); // como el motor: pesaría más → no se escribe nada
-      const ratio = ajustes.sin_perdida ? 0.8 : 0.15 + (1 - ajustes.calidad / 100) * 0.5;
-      const peso_despues = falla ? 0 : ya ? info.peso : Math.round(info.peso * ratio);
-      const fmt = ajustes.formato === 'original' ? info.formato : ajustes.formato;
-      const r = { ruta, salida: falla ? null : ya ? ruta : ruta.replace(/\.\w+$/, `${ajustes.salida.sufijo}.${fmt === 'jpeg' ? 'jpg' : fmt}`),
-        ok: !falla, peso_antes: info.peso, peso_despues, ya_optimizado: ya, error: falla ? 'No se pudo decodificar la imagen.' : null };
-      if (falla) fallidos++; else { antes += r.peso_antes; despues += peso_despues; }
-      resultados.push(r);
-      emitir('progreso', { id_lote: idLote, hechos: i + 1, total: rutas.length, resultado: r });
-    }
+    let antes = 0, despues = 0, fallidos = 0, siguiente = 0;
+    const hilo = async () => {
+      while (siguiente < rutas.length && !cancelados.has(idLote)) {
+        const ruta = rutas[siguiente++], info = pesos.get(ruta);
+        await pausa(250 + (350 * info.peso / 1048576) * (0.8 + Math.random() * 0.4));
+        const falla = info.nombre.includes('corrupta');
+        const ya = !falla && info.nombre.includes('degradado'); // como el motor: pesaría más → no se escribe nada
+        const ratio = ajustes.sin_perdida ? 0.8 : 0.15 + (1 - ajustes.calidad / 100) * 0.5;
+        const peso_despues = falla ? 0 : ya ? info.peso : Math.round(info.peso * ratio);
+        const fmt = ajustes.formato === 'original' ? info.formato : ajustes.formato;
+        const r = { ruta, salida: falla ? null : ya ? ruta : ruta.replace(/\.\w+$/, `${ajustes.salida.sufijo}.${fmt === 'jpeg' ? 'jpg' : fmt}`),
+          ok: !falla, peso_antes: info.peso, peso_despues, ya_optimizado: ya, error: falla ? 'No se pudo decodificar la imagen.' : null };
+        if (falla) fallidos++; else { antes += r.peso_antes; despues += peso_despues; }
+        resultados.push(r);
+        emitir('progreso', { id_lote: idLote, hechos: resultados.length, total: rutas.length, resultado: r });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(hilos, rutas.length) }, hilo));
     const cancelado = cancelados.delete(idLote);
     emitir('fin', { id_lote: idLote, ok: resultados.length - fallidos, fallidos, bytes_antes: antes, bytes_despues: despues, cancelado });
     return resultados;
@@ -107,10 +111,13 @@ const mock = {
     z.addEventListener('dragleave', () => enSobre(false));
     z.addEventListener('drop', async (e) => { e.preventDefault(); enSobre(false); cb(await desdeFiles([...e.dataTransfer.files])); });
   },
-  // Lote de ejemplo para pruebas visuales: añade ?demo a la URL.
-  demo: () => [['paisaje.jpg', 4812345, 4032, 3024], ['logo.png', 312450, 1024, 1024], ['captura-pantalla.png', 2204000, 2560, 1440],
-    ['retrato.webp', 905000, 3000, 2000], ['icono-pequeno.gif', 18200, 128, 128], ['degradado.jpg', 640000, 1920, 1080], ['corrupta.tiff', 1200000, 0, 0]]
-    .map(([n, p, a, h]) => { const i = inventar(n, p, a, h); pesos.set(i.ruta, i); return i.ruta; }),
+  // Lote de ejemplo para pruebas visuales: ?demo (7 archivos) o ?demo=N (N archivos; pasa de 7 repitiendo nombres).
+  demo: (n = 7) => {
+    const base = [['paisaje.jpg', 4812345, 4032, 3024], ['logo.png', 312450, 1024, 1024], ['captura-pantalla.png', 2204000, 2560, 1440],
+      ['retrato.webp', 905000, 3000, 2000], ['icono-pequeno.gif', 18200, 128, 128], ['degradado.jpg', 640000, 1920, 1080], ['corrupta.tiff', 1200000, 0, 0]];
+    return Array.from({ length: n }, (_, k) => { const [nom, p, a, h] = base[k % base.length]; return [k < base.length ? nom : `${k}-${nom}`, p, a, h]; })
+      .map(([nom, p, a, h]) => { const i = inventar(nom, p, a, h); pesos.set(i.ruta, i); return i.ruta; });
+  },
 };
 
 // Convierte Files del navegador en "rutas" simuladas, midiendo dimensiones si el navegador puede.

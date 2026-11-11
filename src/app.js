@@ -4,6 +4,10 @@ import { aplicarTema, TEMAS } from './tema.js';
 import { huellaTema } from './tema-puro.js';
 import { formatearPeso } from './nucleo/formato.js';
 import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado } from './nucleo/ahorro.js';
+import { crearEstimador } from './nucleo/progreso.js';
+import { crearTira } from './efectos/ascii.js';
+import { crearVistaRedim } from './efectos/redim.js';
+import { crearMedidor } from './efectos/medidor.js';
 import { cargarMiniatura, observarMiniatura } from './miniaturas.js';
 import { ajustesPorDefecto, validarAjustes } from './nucleo/ajustes.js';
 
@@ -42,6 +46,24 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) pint
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', pintarTema);
 setTimeout(sondearTema, 2000);
 
+// ───── Efectos del panel ─────
+const tira = crearTira($('tira-calidad'));
+const vistaRedim = crearVistaRedim($('vista-redim'));
+const medidor = crearMedidor($('medidor-objetivo'));
+function actualizarEfectos() {
+  tira.poner(Number($('calidad').value), $('sin_perdida').checked);
+  const modo = radio('modo'), f = estado.archivos[0];
+  $('vista-redim').hidden = modo === 'ninguna';
+  if (modo !== 'ninguna') vistaRedim.actualizar(leerFormulario().redimension, f ? { ancho: f.ancho, alto: f.alto } : null);
+  medidor.poner(num('objetivo') ?? 0);
+  $('rotulo-formato').textContent = (radio('formato') ?? '').toUpperCase();
+}
+// Rótulo del formato: parpadeo escalonado (CSS) al cambiar.
+$('g-formato').addEventListener('change', () => {
+  const r = $('rotulo-formato'); r.classList.remove('glitch'); void r.offsetWidth; r.classList.add('glitch');
+});
+$('rotulo-formato').addEventListener('animationend', (e) => e.target.classList.remove('glitch'));
+
 // ───── Formulario ↔ Ajustes ─────
 function leerFormulario() {
   const modo = radio('modo');
@@ -75,6 +97,7 @@ function actualizarFormulario() {
   $('fila-num').hidden = modo === 'ninguna';
   $('l-valor').textContent = modo === 'porcentaje' ? 'Porcentaje (1–100)' : `${modo === 'alto' ? 'Alto' : 'Ancho'} (px)`;
   $('aviso-sobrescribir').hidden = radio('existe') !== 'sobrescribir';
+  actualizarEfectos();
 }
 $('ajustes').addEventListener('input', actualizarFormulario);
 $('ajustes').addEventListener('change', actualizarFormulario);
@@ -118,6 +141,7 @@ function pintarLista() {
   const hay = estado.archivos.length > 0;
   $('vacio').hidden = hay; $('vaciar').hidden = !hay || estado.procesando;
   $('comprimir').disabled = !hay || estado.procesando;
+  actualizarEfectos(); // la primera imagen puede haber cambiado
 }
 
 async function anadir(rutas) {
@@ -191,11 +215,13 @@ function nuevaBarra() {
   barra.el.setAttribute('aria-valuemin', '0'); barra.el.setAttribute('aria-valuemax', '100'); barra.el.setAttribute('aria-valuenow', '0');
   $('barra').replaceChildren(barra.el);
 }
-function setProgreso(pct, fin = false) {
-  if (fin) barra.terminar(); else barra.fijar(pct / 100);
+// salpicar=false: avance continuo estimado (sin salpicadura ni aria, que solo cambian con eventos reales).
+function setProgreso(pct, fin = false, salpicar = true) {
+  if (fin) barra.terminar(); else barra.fijar(pct / 100, salpicar);
   $('pct').textContent = `${Math.round(pct)}%`;
-  barra.el.setAttribute('aria-valuenow', String(Math.round(pct)));
+  if (salpicar) barra.el.setAttribute('aria-valuenow', String(Math.round(pct)));
 }
+const reducido = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PALABRA_INICIO = 'CONVERSOR DE IMAGEN';
 function reiniciarResumen() { $('stats').hidden = true; titular.cambiar(PALABRA_INICIO, { rafagas: false }); }
 function bloquear(on) {
@@ -219,18 +245,25 @@ $('comprimir').addEventListener('click', async () => {
   const id = estado.idLote;
   let cancelado = false;
   nuevaBarra(); $('stats').hidden = true; titular.cambiar('COMPRIMIENDO', { rafagas: true }); bloquear(true); setProgreso(0); $('estado').textContent = `Procesando 0 / ${lote.length}…`;
-  if (lote[0]) lote[0].enCurso = true; pintarLista();
+  // Progreso continuo: el motor solo avisa al terminar cada archivo; entre avisos se estima por tiempo (nucleo/progreso.js).
+  const est = crearEstimador({ rutas: lote.map((f) => f.ruta), pesos: lote.map((f) => f.peso), concurrencia: Math.min(lote.length, navigator.hardwareConcurrency || 4), t0: performance.now() });
+  const marcarEnCurso = () => { const en = new Set(est.enCurso()); lote.forEach((f) => { f.enCurso = !f.resultado && en.has(f.ruta); }); };
+  const fraccion = (hechos) => (reducido() ? hechos / lote.length : est.fraccion(performance.now())); // reduced-motion: pasos reales
+  marcarEnCurso(); pintarLista();
+  // Sin movimiento reducido: la barra recibe el estimado cada 100 ms mientras dura el lote (sin rAF propio; el de la barra para al terminar).
+  let tic = reducido() ? 0 : setInterval(() => setProgreso(100 * est.fraccion(performance.now()), false, false), 100);
   try {
     api.guardarAjustes(ajustes).catch(() => {}); // persistir es secundario: no bloquea el lote
     quitarProgreso = await api.alProgreso((p) => {
       if (p.id_lote !== id) return;
       const f = lote.find((x) => x.ruta === p.resultado.ruta);
       if (f) { f.resultado = p.resultado; f.enCurso = false; f.anim = p.resultado.ok ? 'barriendo' : 'entra-fila'; f.orden = 0; } // el barrido usa --c: el error tiene su propio estilo
-      const sig = lote.find((x) => !x.resultado); if (sig) sig.enCurso = true;
-      setProgreso(100 * p.hechos / p.total); $('estado').textContent = `Procesando ${p.hechos} / ${p.total}…`; pintarLista();
+      est.terminar(p.resultado.ruta, performance.now()); marcarEnCurso();
+      setProgreso(100 * fraccion(p.hechos)); $('estado').textContent = `Procesando ${p.hechos} / ${p.total}…`; pintarLista();
     });
     quitarFin = await api.alFin((f) => { if (f.id_lote === id) cancelado = f.cancelado; });
     const resultados = await api.procesarLote(lote.map((f) => f.ruta), ajustes, id);
+    clearInterval(tic); tic = 0; // antes de terminar(): un tic tardío reabriría el modo «lote»
     // Respaldo: si algún evento se perdió, el valor devuelto completa los resultados.
     for (const r of resultados) { const f = lote.find((x) => x.ruta === r.ruta); if (f && !f.resultado) f.resultado = r; }
     const s = resumenLote(resultados);
@@ -242,7 +275,7 @@ $('comprimir').addEventListener('click', async () => {
   } catch (e) {
     mostrarError(e); $('estado').textContent = 'El lote ha fallado.'; titular.cambiar('FALLÓ', { rafagas: false }); barra.detener();
   } finally {
-    quitarProgreso?.(); quitarFin?.();
+    clearInterval(tic); quitarProgreso?.(); quitarFin?.();
     lote.forEach((f) => { f.enCurso = false; });
     bloquear(false);
   }
@@ -260,6 +293,6 @@ $('cancelar').addEventListener('click', async () => {
   nuevaBarra();
   await pintarTema();
   await api.alSoltar(anadir, (sobre) => $('zona-soltar').classList.toggle('sobre', sobre));
-  if (esMock && /demo/.test(location.search)) await anadir(api.demo());
+  if (esMock && /demo/.test(location.search)) await anadir(api.demo(Number(/demo=(\d+)/.exec(location.search)?.[1]) || 7));
   pintarLista();
 })();

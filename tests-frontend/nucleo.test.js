@@ -94,3 +94,64 @@ test('limitarConcurrencia nunca pasa del máximo y completa todo', async () => {
   await assert.rejects(lim(() => { throw new Error('x'); }), /x/);
   assert.equal(await lim(() => 7), 7); // un fallo no bloquea la cola
 });
+
+import { crearEstimador, TOPE } from '../src/nucleo/progreso.js';
+import { dimensionesResultantes, escalaDibujo } from '../src/nucleo/redimension.js';
+import { tiraCalidad } from '../src/nucleo/ascii.js';
+import { segmentosEncendidos } from '../src/nucleo/medidor.js';
+
+test('progreso: monótono, nunca >TOPE por archivo en curso y converge sin llegar a 1', () => {
+  const MB = 1048576;
+  const e = crearEstimador({ rutas: ['a', 'b'], pesos: [2 * MB, 2 * MB], concurrencia: 2 });
+  let ant = 0;
+  for (let t = 0; t <= 600000; t += 250) { const f = e.fraccion(t); assert.ok(f >= ant); ant = f; }
+  assert.ok(ant <= TOPE + 1e-9 && ant > TOPE - 0.01); // 2 en curso: cada uno ≤ 0,9
+  e.terminar('a', 1000); const tras = e.fraccion(1000);
+  assert.ok(tras >= ant); // terminar uno no retrocede
+  e.terminar('b', 1200);
+  assert.ok(e.fraccion(1200) <= 0.99 && e.fraccion(5e6) <= 0.99); // el 1 lo pone lote:fin
+});
+
+test('progreso: con N hilos solo N archivos en curso y el siguiente arranca al liberarse', () => {
+  const e = crearEstimador({ rutas: ['a', 'b', 'c', 'd'], pesos: [1e6, 1e6, 1e6, 1e6], concurrencia: 2 });
+  assert.deepEqual(e.enCurso(), ['a', 'b']);
+  e.terminar('b', 300);
+  assert.deepEqual(e.enCurso(), ['a', 'c']);
+  e.terminar('zzz', 400); // desconocido: se ignora
+  assert.deepEqual(e.enCurso(), ['a', 'c']);
+});
+
+test('progreso: aprende ms/MB de los terminados (archivos lentos → estimación más lenta)', () => {
+  const MB = 1048576;
+  const e = crearEstimador({ rutas: ['a', 'b'], pesos: [MB, MB], concurrencia: 1 });
+  const antes = e.msPorMb();
+  e.terminar('a', 5000);
+  assert.ok(e.msPorMb() > antes * 3);
+});
+
+test('redimensión: dimensiones resultantes', () => {
+  assert.deepEqual(dimensionesResultantes({ modo: 'porcentaje', valor: 50 }, 3000, 2000), { escala: 0.5, ancho: 1500, alto: 1000 });
+  assert.equal(dimensionesResultantes({ modo: 'ancho', valor: 600 }, 3000, 2000).alto, 400);
+  assert.equal(dimensionesResultantes({ modo: 'alto', valor: 500 }, 3000, 2000).ancho, 750);
+  assert.deepEqual(dimensionesResultantes({ modo: 'caja', ancho: 1000, alto: 1000 }, 3000, 2000), { escala: 1 / 3, ancho: 1000, alto: 667 });
+  assert.equal(dimensionesResultantes({ modo: 'ancho', valor: null }, 3000, 2000), null);
+  assert.equal(dimensionesResultantes({ modo: 'ninguna' }, 10, 10).escala, 1);
+  assert.equal(dimensionesResultantes({ modo: 'porcentaje', valor: 50 }, 0, 0), null);
+  assert.equal(escalaDibujo(2), 1);
+});
+
+test('tira ASCII: ancho fijo, la densidad sube con la calidad y sin pérdida es llena', () => {
+  const dens = (s) => [...s].reduce((a, c) => a + ' .:-=+*#%@'.indexOf(c), 0);
+  assert.equal(tiraCalidad(50).length, 32);
+  assert.ok(dens(tiraCalidad(10)) < dens(tiraCalidad(50)) && dens(tiraCalidad(50)) < dens(tiraCalidad(95)));
+  assert.equal(tiraCalidad(0), ' '.repeat(32));
+  assert.equal(tiraCalidad(10, true), '@'.repeat(32));
+  assert.equal(tiraCalidad(60), tiraCalidad(60)); // determinista
+});
+
+test('medidor segmentado', () => {
+  assert.equal(segmentosEncendidos(null), 0);
+  assert.equal(segmentosEncendidos(1), 1);
+  assert.equal(segmentosEncendidos(100), 6);
+  assert.equal(segmentosEncendidos(1e9), 12);
+});

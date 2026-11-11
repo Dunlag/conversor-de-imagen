@@ -37,7 +37,7 @@
     </section>
 
     <form class="ajustes" id="ajustes" aria-label="Ajustes" autocomplete="off" onsubmit="return false">
-      <fieldset class="campo-g"><legend>Formato destino</legend>
+      <fieldset class="campo-g"><legend>Formato destino · <span id="rotulo-formato" class="rotulo-formato"></span></legend>
         <div class="segmentos" id="g-formato">
           <label><input type="radio" name="formato" value="original"><span>Original</span></label>
           <label><input type="radio" name="formato" value="jpeg"><span>JPEG</span></label>
@@ -49,12 +49,14 @@
       <div class="campo-g">
         <label for="calidad">Calidad <output id="calidad-v">80</output></label>
         <input type="range" id="calidad" min="1" max="100" step="1">
+        <pre id="tira-calidad" class="tira" aria-hidden="true"></pre>
         <label class="check-l"><input type="checkbox" id="sin_perdida"> Sin pérdida</label>
       </div>
 
       <div class="campo-g">
         <label for="objetivo">Tamaño objetivo (KB por archivo, vacío = ninguno)</label>
         <input type="number" id="objetivo" min="1" step="1" inputmode="numeric">
+        <div id="medidor-objetivo" class="medidor" aria-hidden="true" hidden></div>
       </div>
 
       <fieldset class="campo-g"><legend>Redimensionar</legend>
@@ -70,6 +72,7 @@
           <label id="l-ancho" for="r-ancho">Ancho (px)</label><input type="number" id="r-ancho" min="1" step="1" inputmode="numeric">
           <label id="l-alto" for="r-alto">Alto (px)</label><input type="number" id="r-alto" min="1" step="1" inputmode="numeric">
         </div>
+        <div id="vista-redim" class="vista-redim" hidden></div>
       </fieldset>
 
       <div class="campo-g"><label class="check-l"><input type="checkbox" id="metadatos"> Conservar metadatos (EXIF)</label></div>
