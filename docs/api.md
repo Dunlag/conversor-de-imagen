@@ -28,7 +28,10 @@
 
 // ResultadoArchivo
 { "ruta": "/a/foto.png", "salida": "/b/foto_min.webp", "ok": true,
-  "peso_antes": 4123456, "peso_despues": 512340, "error": null }
+  "peso_antes": 4123456, "peso_despues": 512340, "ya_optimizado": false, "error": null }
+// ya_optimizado=true: el resultado habría pesado más que el original (mismo formato, sin redimensionar),
+// así que NO se escribe nada: ok=true, salida=ruta del original, peso_despues=peso_antes.
+// Con cambio de formato o redimensión se entrega siempre el resultado pedido, aunque pese más.
 ```
 
 ## Comandos (`invoke`)
@@ -40,6 +43,7 @@
 | `cancelar_lote` | `id_lote: string` | `void` (los archivos en curso terminan; el resto se omite) |
 | `leer_ajustes` | — | `Ajustes` (los de por defecto si no hay o son inválidos) |
 | `leer_tema_omarchy` | — | `{ nombre: string\|null, modo: "claro"\|"oscuro"\|null, colores: { [clave]: "#rrggbb" } }` o `null` fuera de Omarchy. Lee `${XDG_STATE_HOME:-~/.local/state}/omarchy/current/theme/colors.toml` (solo claves `clave = "#hex"` válidas, más `mode`); no lanza. Sin watcher en v1: el frontend lo reconsulta al recuperar el foco |
+| `miniatura` | `ruta: string`, `lado: number` (32..1600, lado mayor en px) | `string`: `data:image/jpeg;base64,...` (o `image/png` si tiene transparencia), mantiene proporción. Rechaza con error en español si no es imagen válida. Pura lectura; puede llamarse en paralelo. Sirve para la lista (≈96), la vista grande (≈1200) y para ver el resultado (`salida`) |
 | `guardar_ajustes` | `ajustes: Ajustes` | `void` (valida; un valor inválido devuelve error en español) |
 
 Errores: `invoke` rechaza con un string en español, apto para mostrar.
