@@ -104,6 +104,8 @@ pub struct ResultadoArchivo {
     pub salida: String,
     pub ok: bool,
     pub ya_optimizado: bool,
+    /// `si_existe: "omitir"` y el destino ya existía: no es un fallo, no se escribió nada.
+    pub omitido: bool,
     pub peso_antes: u64,
     pub peso_despues: u64,
     pub error: Option<String>,
@@ -120,6 +122,7 @@ pub struct Progreso {
 pub struct Fin {
     pub id_lote: String,
     pub ok: usize,
+    pub omitidos: usize,
     pub fallidos: usize,
     pub bytes_antes: u64,
     pub bytes_despues: u64,

@@ -371,3 +371,105 @@ Tauri ejecuta la interfaz (HTML, CSS y JS) en un **webview**, un navegador empot
 Lo que el webview sí tiene de confiable en esta app: su contenido se sirve del propio paquete (`frontendDist: ../src`) y no carga nada remoto. Eso hace que el riesgo sea bajo, no nulo. Si un fallo permitiera ejecutar JS ajeno, ese JS podría llamar a los comandos con rutas que el usuario nunca eligió (hallazgo 3 de [D-016](decisiones.md#d-016--auditoría-de-seguridad-del-2026-11-11)).
 
 Regla práctica: **toda entrada que llega por `invoke` se trata como si viniera de un usuario hostil**, aunque la interfaz sea de confianza. Ver el modelo completo en [seguridad.md](seguridad.md).
+
+---
+
+## Workspace Cargo
+
+Un **workspace** es un conjunto de crates de Rust que comparten un único `Cargo.lock` y un directorio de salida (`target/`). Se declara en el `Cargo.toml` de la raíz:
+
+```toml
+[workspace]
+resolver = "3"
+members = ["motor", "src-tauri"]   # cli se añade cuando compile
+```
+
+En este proyecto:
+
+- **`motor/`** (`conversor-imagen-motor`): la lógica de compresión, conversión y redimensión, sin Tauri. Sus tipos (`Ajustes`, `InfoImagen`, `ResultadoArchivo`) son los del contrato de `api.md`.
+- **`src-tauri/`** (`conversor-imagen`): la app de escritorio. Es una capa fina: traduce comandos de Tauri a llamadas al motor.
+- **`cli/`** (previsto): el CLI `conversor-imagen`. Otra capa fina sobre el mismo motor.
+
+Por qué importa: si el motor dependiera de Tauri, el CLI arrastraría GTK y webkit2gtk. Separándolo, cada consumidor compila solo lo que necesita, y `cargo test --workspace` prueba todos los crates desde la raíz.
+
+Un detalle útil: `cargo` ejecuta un comando sobre el workspace entero si se pasa `--workspace`, y sobre un crate concreto con `-p <nombre>`. El nombre es el de `[package]` en su `Cargo.toml`, no el nombre de la carpeta.
+
+```bash
+cargo test --workspace                     # todos los crates
+cargo test -p conversor-imagen-motor       # solo el motor
+```
+
+Decisión asociada: [D-018](decisiones.md#d-018--workspace-cargo-con-el-motor-en-motor-sin-tauri).
+
+---
+
+## optionalDependencies por plataforma
+
+Un paquete de npm puede declarar otros paquetes en `optionalDependencies`. Son dependencias que npm intenta instalar, pero **si fallan no detienen la instalación**. Si además cada una declara en `os` y `cpu` para qué sistema sirve, npm **solo instala la que coincide**.
+
+Así se distribuye un binario Rust sin compilarlo en el equipo del usuario:
+
+```jsonc
+// paquete principal (wrapper): no contiene el binario
+{
+  "name": "@conversor-imagen/cli",
+  "bin": { "conversor-imagen": "bin/conversor-imagen.js" },
+  "optionalDependencies": {
+    "@conversor-imagen/cli-linux-x64": "0.0.0"   // y las demás plataformas
+  }
+}
+
+// paquete de plataforma: contiene solo el binario de ese sistema
+{
+  "name": "@conversor-imagen/cli-linux-x64",
+  "os": ["linux"],
+  "cpu": ["x64"],
+  "files": ["bin/"]
+}
+```
+
+El fichero `bin/conversor-imagen.js` del principal localiza el binario del paquete instalado y lo ejecuta, pasándole los argumentos y la salida. Así `npx @conversor-imagen/cli` y `npm i -g @conversor-imagen/cli` funcionan igual en cada plataforma, sin compilar.
+
+Lo que hay que mantener: una versión del binario por plataforma y las mismas versiones en el principal. Es el coste de no tener Node en el motor. Ver [D-019](decisiones.md#d-019--binario-rust-con-paquete-npm-por-plataforma-no-node-ni-napi).
+
+Nombres según `npm/` (sin publicar). `npm/scripts/preparar-paquete.mjs` fija la misma versión en todos los paquetes y copia el binario de cada target a su paquete de plataforma. El wrapper resuelve el paquete con `require.resolve` y lanza el binario con `spawnSync`.
+
+---
+
+## NDJSON (JSON por líneas)
+
+**NDJSON** («newline-delimited JSON») es un formato en el que cada línea de un fichero o de stdout es un objeto JSON completo, sin comas ni corchetes que los envuelvan. Se llama también JSON Lines.
+
+Un JSON normal sería un único documento:
+
+```json
+[
+  {"ruta": "a.png", "ok": true},
+  {"ruta": "b.png", "ok": false}
+]
+```
+
+El mismo contenido en NDJSON:
+
+```
+{"ruta":"a.png","ok":true}
+{"ruta":"b.png","ok":false}
+```
+
+¿Por qué lo usa el CLI con `--json`?
+
+- **Streaming:** cada archivo produce su línea al terminar, así que quien lee puede mostrar progreso sin esperar al lote entero. Con un array habría que esperar al `]`.
+- **Robustez:** si el proceso se corta a mitad, las líneas ya escritas siguen siendo JSON válido. Un array truncado no se puede parsear.
+- **Lectura simple:** un agente o un script lee línea a línea y parsea cada una por separado, sin estado.
+
+Reglas del CLI:
+
+- stdout contiene **solo** NDJSON. Los mensajes humanos y los errores de uso van a stderr, para que `| jq` o un parser no se rompa.
+- Cada `procesar --json` termina con una línea de resumen `{"fin": true, ...}`. Si no aparece, el proceso no llegó al final.
+- El orden de las líneas de resultado es el de **finalización**, no el de entrada, porque los archivos se procesan en paralelo.
+
+```bash
+conversor-imagen procesar fotos/ --json | jq -c 'select(.ok == false)'   # solo los fallos
+```
+
+Ver el uso desde agentes en [agentes.md](agentes.md) y el contrato en [api.md](api.md).

@@ -306,3 +306,66 @@ Candidatas que aparecerán al construir el motor y la interfaz (anótalas aquí 
 - **Trade-off:** la comprobación de la cabecera no detecta todos los formatos que fingen dimensiones; a cambio, es barata y ocurre antes de reservar memoria. Coste: un número mal elegido rechaza imágenes válidas, por eso el tope debe revisarse con una medida real.
 - **Pendiente:** implementar en `trabajo::info` y en la entrada de `procesar_archivo`, con una prueba que use una cabecera PNG inflada.
 - **Fuente:** `docs/api.md` (líneas de Reglas, d3b5497); [D-016](#d-016--auditoría-de-seguridad-del-2026-11-11).
+
+---
+
+## D-018 · Workspace Cargo con el motor en `motor/`, sin Tauri
+
+- **Fecha:** 2026-11-14
+- **Estado:** decidida. El `Cargo.toml` raíz, `motor/` y `cli/` existen en esta rama; `cli/` compila.
+- **Contexto:** la app de escritorio y el CLI necesitan la misma lógica de compresión, conversión y redimensión (`Ajustes`, `trabajo`, `miniatura`). Hasta ahora el motor vivía dentro de `src-tauri/`, así que cualquier consumidor arrastraba Tauri, GTK y webkit2gtk.
+- **Opciones:**
+  1. **Motor dentro de `src-tauri/`** y el CLI depende de ese crate. Sin cambios de estructura, pero el CLI compila con todo el stack de Tauri.
+  2. **Workspace Cargo con un crate `motor/` sin Tauri**, que usan `src-tauri/` (app) y `cli/` (CLI).
+  3. **Repositorios separados** para motor, app y CLI. Aísla todo, pero duplica la publicación y el contrato.
+- **Elegida:** opción 2. El `Cargo.toml` raíz declara `members = ["motor", "src-tauri"]`, y `cli/` se añade cuando compile.
+- **Trade-off:** hay un fichero más de configuración y una separación que mantener (qué va en el motor y qué en la capa de Tauri). A cambio, el CLI no necesita webkit2gtk, `cargo test --workspace` prueba el motor y la app juntos, y el contrato de `docs/api.md` se cumple desde un único código.
+- **Consecuencia práctica:** la documentación de pruebas usa `cargo test --workspace` desde la raíz. El motor ya no está en `src-tauri/`.
+- **Fuente:** `CLAUDE.md` («Arquitectura»), `Cargo.toml` raíz, `motor/Cargo.toml` (comentario: «Motor compartido por la app de escritorio (src-tauri) y el CLI (cli). Sin Tauri»).
+
+---
+
+## D-019 · Binario Rust con paquete npm por plataforma, no Node ni napi
+
+- **Fecha:** 2026-11-14
+- **Estado:** decidida. El wrapper existe en `npm/` con nombre `@conversor-imagen/cli` y versión `0.0.0`; sin publicar aún.
+- **Contexto:** el CLI debe poder usarse con `npx` y `npm i -g`, pero el motor es Rust (`libcaesium`, `rayon`) y no queremos mantener dos implementaciones de la misma lógica.
+- **Opciones:**
+  1. **CLI en Node**, reescribiendo el motor en JS. Duplica la lógica y cambia el comportamiento de compresión respecto a la app.
+  2. **Binding nativo con napi-rs**: un módulo `.node` que carga Node. El CLI sería una API de JS, con el coste de ABI de Node y de compilación por versión.
+  3. **Binario Rust precompilado por plataforma**, distribuido como paquetes npm que se declaran en `optionalDependencies` del paquete principal; un wrapper JS lanza el binario que corresponde.
+  4. **Solo `cargo install`**. Sin dependencia de Node, pero obliga a tener Rust y las herramientas de `mozjpeg-sys` en cada máquina.
+- **Elegida:** opción 3 para `npx`/`npm i -g`, y `cargo install` como vía alternativa.
+- **Trade-off:** hay que publicar y mantener un paquete por plataforma y sincronizar versiones. A cambio, hay una sola implementación del motor, y el contrato del CLI es la línea de comandos y NDJSON (`docs/api.md`), no una API de JS. Node solo hace falta para el wrapper, no para el motor. Ver [conceptos.md](conceptos.md#optionaldependencies-por-plataforma).
+- **Fuente:** `docs/api.md` («Contrato del CLI»), `motor/Cargo.toml`.
+
+---
+
+## D-020 · Menú interactivo solo con TTY
+
+- **Fecha:** 2026-11-14
+- **Estado:** decidida (contrato en [api.md](api.md)). Implementada en `cli/` y verificada: sin TTY, `interactivo` y la invocación sin argumentos salen con código `2`.
+- **Contexto:** `conversor-imagen interactivo` hace preguntas, y el mismo binario se usa desde scripts y por agentes de IA. Un proceso que pregunta sin terminal se queda bloqueado esperando una respuesta que nadie va a dar.
+- **Opciones:**
+  1. **Preguntar siempre que falten datos**, también sin terminal. Cómodo a mano, pero bloquea scripts y agentes.
+  2. **Abrir el menú solo si stdin y stdout son TTY**. Sin TTY, salir con código `2` y un mensaje a stderr.
+  3. **Un flag `--no-interactivo`** que el llamador debe pasar. Hace falta recordarlo en cada invocación y un olvido bloquea.
+- **Elegida:** opción 2. El menú también se abre al ejecutar sin argumentos en un terminal, y al terminar imprime el comando equivalente completo.
+- **Trade-off:** sin terminal no hay preguntas nunca, así que un error de uso sale directamente con código `2`. A cambio, ningún script ni agente se queda bloqueado, y no hace falta un flag de seguridad. Coste: el menú y los flags son dos vías que hay que mantener en paralelo.
+- **Fuente:** `docs/api.md` («Menú interactivo»), `docs/agentes.md`.
+
+
+---
+
+## D-021 · Omitir no es fallo
+
+- **Fecha:** 2026-11-14
+- **Estado:** decidida (contrato en [api.md](api.md), «Contrato del CLI» y tipo `ResultadoArchivo`). Implementada en `motor/src/trabajo.rs` (`resolver_error`), así la app y el CLI usan el mismo comportamiento. Verificada con el binario: lote con salidas ya existentes → código `0`, `omitidos: N`, `fallidos: 0`.
+- **Contexto:** `--si-existe omitir` no escribe nada cuando el destino ya existe. Hasta ahora esa línea salía con `ok: false` y `error: "Omitido: ..."`, y el código de salida era `1`. Un agente que relanza un lote sobre su propia carpeta de salida veía fallos por archivos que ya estaban hechos, y tenía que filtrar el texto del error para distinguirlos de fallos reales.
+- **Opciones:**
+  1. **Mantener omitir como fallo**, con texto de error fijo. Sencillo de implementar, pero el código `1` y `fallidos` mienten: nada salió mal, y el agente tiene que parsear un mensaje para saberlo.
+  2. **Estado propio `omitido`:** `ok: true`, `omitido: true`, `error: null`, `salida: ""`, `peso_despues == peso_antes`. El resumen cuenta `omitidos` aparte y el código es `0`.
+  3. **No emitir las líneas omitidas.** Limpio, pero el lote pierde trazabilidad: el agente no sabe qué archivos se saltó.
+- **Elegida:** opción 2. Un fallo es solo lo que lo es (`ok: false`); lo omitido se declara con su propio campo.
+- **Trade-off:** `ok: true` con `salida` vacía es un caso nuevo. Quien lea solo `ok` debe mirar también `omitido`, por eso el campo va en todas las líneas (`omitido: false` en las normales). `ok` del resumen no incluye los omitidos, así que `ok + omitidos + fallidos` es el total.
+- **Fuente:** `docs/api.md` («Contrato del CLI», `ResultadoArchivo`, `lote:fin`), `docs/cli.md` («Reglas» y «Códigos de salida»), `docs/agentes.md`, `docs/skill/SKILL.md`.

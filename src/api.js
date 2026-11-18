@@ -62,12 +62,13 @@ const mock = {
         const ruta = rutas[siguiente++], info = pesos.get(ruta);
         await pausa(250 + (350 * info.peso / 1048576) * (0.8 + Math.random() * 0.4));
         const falla = info.nombre.includes('corrupta');
-        const ya = !falla && info.nombre.includes('degradado'); // como el motor: pesaría más → no se escribe nada
+        const omitido = !falla && ajustes.si_existe === 'omitir' && info.nombre.includes('existente'); // el mock no mira el disco
+        const ya = !falla && !omitido && info.nombre.includes('degradado'); // como el motor: pesaría más → no se escribe nada
         const ratio = ajustes.sin_perdida ? 0.8 : 0.15 + (1 - ajustes.calidad / 100) * 0.5;
-        const peso_despues = falla ? 0 : ya ? info.peso : Math.round(info.peso * ratio);
+        const peso_despues = falla ? 0 : ya || omitido ? info.peso : Math.round(info.peso * ratio);
         const fmt = ajustes.formato === 'original' ? info.formato : ajustes.formato;
-        const r = { ruta, salida: falla ? null : ya ? ruta : ruta.replace(/\.\w+$/, `${ajustes.salida.sufijo}.${fmt === 'jpeg' ? 'jpg' : fmt}`),
-          ok: !falla, peso_antes: info.peso, peso_despues, ya_optimizado: ya, error: falla ? ERROR_MOCK : null };
+        const r = { ruta, salida: falla ? null : omitido ? '' : ya ? ruta : ruta.replace(/\.\w+$/, `${ajustes.salida.sufijo}.${fmt === 'jpeg' ? 'jpg' : fmt}`),
+          ok: !falla, peso_antes: info.peso, peso_despues, ya_optimizado: ya, omitido, error: falla ? ERROR_MOCK : null };
         if (falla) fallidos++; else { antes += r.peso_antes; despues += peso_despues; }
         resultados.push(r);
         emitir('progreso', { id_lote: idLote, hechos: resultados.length, total: rutas.length, resultado: r });

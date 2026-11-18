@@ -13,14 +13,14 @@ Toolchain vía mise (`rust@latest`, ≥ 1.90 por `libcaesium`) y `tauri-cli` v2 
 ```bash
 cargo tauri dev                  # arrancar la app (desde la raíz)
 cargo tauri build                # empaquetar
-cd src-tauri && cargo test       # pruebas del motor
-cd src-tauri && cargo test <nombre>   # una sola prueba
-cd src-tauri && cargo clippy && cargo fmt --check
+cargo test --workspace           # pruebas del motor y la app
+cargo test <nombre>              # una sola prueba
+cargo clippy --workspace && cargo fmt --check
 ```
 
 ## Arquitectura
 
-- `src-tauri/`: motor Rust. `trabajo.rs` traduce `Ajustes` a `CSParameters` de `libcaesium`, procesa el lote en paralelo (`rayon`) y emite eventos de progreso. Los comandos Tauri son una capa fina sobre él.
+- `motor/`: motor Rust sin Tauri (`tipos.rs`, `trabajo.rs`), compartido por la app y el CLI. `trabajo.rs` traduce `Ajustes` a `CSParameters` de `libcaesium`, procesa el lote en paralelo (`rayon`) y emite eventos de progreso. `src-tauri/` (comandos Tauri) y `cli/` (CLI `conversor-imagen`, contrato al final de `docs/api.md`) son capas finas sobre él.
 - `src/`: interfaz. **Solo habla con Rust a través de `src/api.js`** (`invoke`/`listen`); así se puede migrar a React/Vite reemplazando `src/` sin tocar el motor. La lógica pura (formato de pesos, ahorro) va en módulos sin DOM.
 - `docs/api.md`: **contrato** entre ambos lados (comandos, tipos `Ajustes`/`InfoImagen`/`ResultadoArchivo`, eventos). Cámbialo primero si cambia la interfaz; motor y frontend se desarrollan contra él.
 - El original nunca se sobrescribe salvo `si_existe: "sobrescribir"` explícito; el motor valida los rangos de `Ajustes` (no confía en el frontend).

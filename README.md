@@ -9,10 +9,13 @@ App de escritorio para Linux que comprime, convierte y redimensiona imágenes po
 ## Uso
 
 ```bash
-cargo tauri dev            # arrancar
-cd src-tauri && cargo test # pruebas del motor
-node --test tests-frontend # pruebas del frontend
+cargo tauri dev              # arrancar la app (desde la raíz)
+cargo test --workspace       # pruebas del motor (motor/) y de la app (src-tauri/)
+cargo test <nombre>          # una sola prueba
+node --test tests-frontend   # pruebas del frontend
 ```
+
+El motor de compresión está en `motor/` (crate `conversor-imagen-motor`, sin Tauri), compartido por la app y, cuando compile, por el CLI. Uso del CLI y referencia de flags en [docs/cli.md](docs/cli.md); guía para agentes en [docs/agentes.md](docs/agentes.md).
 
 Requisitos: Rust ≥ 1.90, `tauri-cli` v2, `base-devel`, `cmake`, `nasm`, `webkit2gtk-4.1`.
 

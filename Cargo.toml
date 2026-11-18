@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["motor", "src-tauri", "cli"]
+
+# Optimiza imágenes y compresión, conservando la depuración del motor y
+# la compilación rápida de GTK/Tauri (comparativa en INFORME_LOTES.txt).
+[profile.dev.package]
+image = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+libcaesium = { opt-level = 3 }
+imagequant = { opt-level = 3 }
+lodepng = { opt-level = 3 }
+mozjpeg-sys = { opt-level = 3 }
+oxipng = { opt-level = 3 }
+rayon = { opt-level = 3 }
+rayon-core = { opt-level = 3 }
+flate2 = { opt-level = 3 }
+zlib-rs = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+crc32fast = { opt-level = 3 }
+simd-adler32 = { opt-level = 3 }
+libdeflate-sys = { opt-level = 3 }
+libwebp-sys = { opt-level = 3 }
+image-webp = { opt-level = 3 }

@@ -1,7 +1,6 @@
 pub mod ajustes;
 pub mod tema;
-pub mod tipos;
-pub mod trabajo;
+pub use conversor_imagen_motor::{tipos, trabajo};
 
 use std::{
     collections::HashMap,
@@ -77,16 +76,17 @@ async fn procesar_lote<R: tauri::Runtime>(
             "lote:fin",
             Fin {
                 id_lote: id,
-                ok: resultados.iter().filter(|r| r.ok).count(),
+                ok: resultados.iter().filter(|r| r.ok && !r.omitido).count(),
+                omitidos: resultados.iter().filter(|r| r.omitido).count(),
                 fallidos: resultados.iter().filter(|r| !r.ok).count(),
                 bytes_antes: resultados
                     .iter()
-                    .filter(|r| r.ok)
+                    .filter(|r| r.ok && !r.omitido)
                     .map(|r| r.peso_antes)
                     .sum(),
                 bytes_despues: resultados
                     .iter()
-                    .filter(|r| r.ok)
+                    .filter(|r| r.ok && !r.omitido)
                     .map(|r| r.peso_despues)
                     .sum(),
                 cancelado: cancelado.load(Ordering::SeqCst),

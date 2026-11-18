@@ -28,10 +28,12 @@
 
 // ResultadoArchivo
 { "ruta": "/a/foto.png", "salida": "/b/foto_min.webp", "ok": true,
-  "peso_antes": 4123456, "peso_despues": 512340, "ya_optimizado": false, "error": null }
+  "peso_antes": 4123456, "peso_despues": 512340, "ya_optimizado": false, "omitido": false, "error": null }
 // ya_optimizado=true: el resultado habría pesado más que el original (mismo formato, sin redimensionar),
 // así que NO se escribe nada: ok=true, salida=ruta del original, peso_despues=peso_antes.
 // Con cambio de formato o redimensión se entrega siempre el resultado pedido, aunque pese más.
+// omitido=true: `si_existe: "omitir"` y el destino ya existía. NO es un fallo: ok=true, error=null, salida=""
+// (no se escribió nada), peso_despues=peso_antes. No cuenta como ahorro ni como error; se muestra aparte.
 ```
 
 ## Comandos (`invoke`)
@@ -51,7 +53,7 @@ Errores: `invoke` rechaza con un string en español, apto para mostrar.
 ## Eventos (`listen`)
 
 - `lote:progreso` → `{ id_lote, hechos, total, resultado: ResultadoArchivo }` (uno por archivo).
-- `lote:fin` → `{ id_lote, ok, fallidos, bytes_antes, bytes_despues, cancelado }`.
+- `lote:fin` → `{ id_lote, ok, omitidos, fallidos, bytes_antes, bytes_despues, cancelado }`.
 
 ## Reglas
 - Solo se aceptan rutas a **archivos normales** existentes (no tuberías, dispositivos ni directorios; los enlaces simbólicos a archivos normales sí) con formato soportado (se comprueba por contenido, no por extensión).
@@ -61,3 +63,56 @@ Errores: `invoke` rechaza con un string en español, apto para mostrar.
 
 ## Excepción: diálogo de archivos
 `Añadir imágenes` y `Elegir carpeta` usan `window.__TAURI__.dialog.open` (plugin `tauri-plugin-dialog`, permiso `dialog:allow-open`), no un comando propio. Solo se envía al motor lo que el usuario eligió. El arrastrar y soltar usa `onDragDropEvent` de la ventana.
+
+---
+
+# Contrato del CLI (`conversor-imagen`)
+
+Segundo consumidor del motor (`motor/`), junto a la app Tauri. Mismos tipos (`Ajustes`, `InfoImagen`, `ResultadoArchivo`) y mismas reglas de arriba (archivos normales, 100 MP, nunca sobrescribir sin `--si-existe sobrescribir`). Nombres de flags en español, kebab-case.
+
+## Subcomandos
+
+```
+conversor-imagen info <RUTAS...> [--recursivo]
+conversor-imagen procesar <RUTAS...> [opciones]
+conversor-imagen interactivo            # menú; también se abre al ejecutar sin argumentos en un TTY
+```
+
+`<RUTAS>` son archivos o carpetas. Una carpeta solo se recorre con `--recursivo` (si no, solo sus archivos directos). Los no válidos se omiten en `info` y dan error por archivo en `procesar`.
+
+### Opciones de `procesar` (1:1 con `Ajustes`)
+
+| Flag | Campo | Por defecto |
+|---|---|---|
+| `--formato original\|jpeg\|png\|webp` | `formato` | `original` |
+| `--calidad 1..100` | `calidad` | `80` |
+| `--sin-perdida` | `sin_perdida` | no |
+| `--tamano-objetivo <bytes>` | `tamano_objetivo` | ninguno |
+| `--porcentaje N` / `--ancho PX` / `--alto PX` / `--caja ANCHOxALTO` | `redimension` (mutuamente excluyentes) | ninguna |
+| `--metadatos` | `conservar_metadatos` | no |
+| `--carpeta <ruta>` | `salida.carpeta` | junto al original |
+| `--sufijo <texto>` | `salida.sufijo` | `_min` |
+| `--si-existe renombrar\|omitir\|sobrescribir` | `si_existe` | `renombrar` |
+| `--dry-run` | — | no escribe nada; devuelve el destino y el estado que tendría cada archivo |
+| `--json` | — | salida para máquinas (ver abajo) |
+
+Los rangos los valida `Ajustes::validar`; un valor inválido es error de uso (código 2).
+
+## Salida
+
+- **Texto** (por defecto): una línea por archivo y un resumen; colores solo si stdout es un TTY y no hay `NO_COLOR`.
+- **`--json`**: stdout es **NDJSON**, un objeto por línea y nada más; los mensajes humanos y errores de uso van a stderr.
+  - `info` → una línea por `InfoImagen`.
+  - `procesar` → una línea por `ResultadoArchivo` (en orden de finalización) y una última `{"fin": true, "ok", "omitidos", "fallidos", "bytes_antes", "bytes_despues", "dry_run"}` (mismos campos que el evento `lote:fin`, sin `id_lote`).
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| 0 | Todo correcto (incluye `ya_optimizado` y `omitido`) |
+| 1 | Al menos un archivo falló (los demás se procesan igualmente) |
+| 2 | Uso inválido: argumentos, rangos, ninguna ruta válida, o menú sin TTY |
+
+## Menú interactivo
+
+Solo se abre si stdin **y** stdout son un TTY. Sin TTY nunca pregunta: sale con código 2 y un mensaje a stderr (un agente no se queda bloqueado). Preguntas, en orden: imagen o carpeta (y recursivo) → formato → calidad o sin pérdida → ¿redimensionar? modo y valores → carpeta de salida y sufijo → resumen → confirmar. Al terminar imprime el **comando equivalente** completo.

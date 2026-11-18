@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
 
+# El CLI ocupa el nombre `conversor-imagen`; la app usa otro para no colisionar en target/.
+[[bin]]
+name = "conversor-imagen-app"
+path = "src/main.rs"
+
 [lib]
 name = "conversor_imagen"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -12,6 +17,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+conversor-imagen-motor = { path = "../motor" }
 base64 = "0.23"
 libcaesium = "~0.21.0"
 rayon = "1"
@@ -25,26 +31,3 @@ regex = "1"
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
-
-# Optimiza imágenes y compresión, conservando la depuración del motor y
-# la compilación rápida de GTK/Tauri (comparativa en INFORME_LOTES.txt).
-[profile.dev.package]
-image = { opt-level = 3 }
-png = { opt-level = 3 }
-fdeflate = { opt-level = 3 }
-zune-jpeg = { opt-level = 3 }
-libcaesium = { opt-level = 3 }
-imagequant = { opt-level = 3 }
-lodepng = { opt-level = 3 }
-mozjpeg-sys = { opt-level = 3 }
-oxipng = { opt-level = 3 }
-rayon = { opt-level = 3 }
-rayon-core = { opt-level = 3 }
-flate2 = { opt-level = 3 }
-zlib-rs = { opt-level = 3 }
-miniz_oxide = { opt-level = 3 }
-crc32fast = { opt-level = 3 }
-simd-adler32 = { opt-level = 3 }
-libdeflate-sys = { opt-level = 3 }
-libwebp-sys = { opt-level = 3 }
-image-webp = { opt-level = 3 }

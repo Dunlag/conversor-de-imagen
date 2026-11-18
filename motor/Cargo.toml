@@ -1,0 +1,14 @@
+[package]
+name = "conversor-imagen-motor"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+
+# Motor compartido por la app de escritorio (src-tauri) y el CLI (cli). Sin Tauri.
+[dependencies]
+base64 = "0.23"
+libcaesium = "~0.21.0"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "tiff"] }
+tempfile = "3"

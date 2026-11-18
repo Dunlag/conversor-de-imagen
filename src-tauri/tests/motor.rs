@@ -125,7 +125,12 @@ fn protege_original_y_resuelve_colisiones_en_paralelo() {
     assert_eq!(salidas.len(), 4);
     assert_eq!(fs::read(&ruta).unwrap(), original);
     ajustes.si_existe = "omitir".into();
-    assert!(!trabajo::procesar_archivo(&ruta, &ajustes).ok);
+    let omitido = trabajo::procesar_archivo(&ruta, &ajustes);
+    assert!(
+        omitido.ok && omitido.omitido && omitido.error.is_none() && omitido.salida.is_empty(),
+        "{omitido:?}"
+    );
+    assert_eq!(omitido.peso_despues, omitido.peso_antes);
     assert_eq!(fs::read(&ruta).unwrap(), original);
     ajustes.si_existe = "sobrescribir".into();
     let resultado = trabajo::procesar_archivo(&ruta, &ajustes);

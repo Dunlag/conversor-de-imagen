@@ -1,0 +1,28 @@
+{
+  "name": "@conversor-imagen/cli",
+  "version": "0.0.0",
+  "description": "CLI para comprimir, convertir y redimensionar imágenes por lotes",
+  "bin": {
+    "conversor-imagen": "bin/conversor-imagen.js"
+  },
+  "files": [
+    "bin/"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@conversor-imagen/cli-linux-x64": "0.0.0",
+    "@conversor-imagen/cli-linux-arm64": "0.0.0",
+    "@conversor-imagen/cli-win32-x64": "0.0.0",
+    "@conversor-imagen/cli-darwin-arm64": "0.0.0",
+    "@conversor-imagen/cli-darwin-x64": "0.0.0"
+  },
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  }
+}

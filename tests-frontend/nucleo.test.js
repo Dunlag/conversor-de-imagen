@@ -77,7 +77,18 @@ test('resumenLote: ya_optimizado cuenta 0 bytes y se menciona aparte', () => {
   assert.equal(tituloFinal(resumenLote([{ ok: false }]), false), 'FALLÓ');
 });
 
+test('resumenLote: omitidos aparte, sin bytes ni hechos/fallidos; titular sin FALLÓ', () => {
+  const om = { ok: true, omitido: true, salida: '', peso_antes: 500, peso_despues: 500, error: null };
+  const r = resumenLote([{ ok: true, peso_antes: 1000, peso_despues: 400 }, om]);
+  assert.deepEqual([r.hechos, r.fallidos, r.omitidos, r.ahorrados], [1, 0, 1, 600]);
+  const solo = resumenLote([om]);
+  assert.deepEqual([solo.hechos, solo.fallidos, solo.omitidos, solo.bytesAntes], [0, 0, 1, 0]);
+  assert.equal(tituloFinal(solo, false), 'SIN CAMBIOS');
+  assert.equal(tituloFinal(resumenLote([om, { ok: false }]), false), 'FALLÓ');
+});
+
 test('hayResultado', () => {
+  assert.equal(hayResultado({ ok: true, omitido: true, salida: '' }), false);
   assert.equal(hayResultado({ ok: true, salida: '/b/x.webp', ya_optimizado: false }), true);
   assert.equal(hayResultado({ ok: true, salida: '/a/x.png', ya_optimizado: true }), false);
   assert.equal(hayResultado({ ok: false, salida: null }), false);

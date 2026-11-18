@@ -13,7 +13,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: .
       # mozjpeg-sys necesita nasm; cmake y MSVC ya vienen en el runner
       - name: Instalar nasm
         shell: pwsh
@@ -23,8 +23,7 @@ jobs:
       - name: Instalar tauri-cli
         run: cargo install tauri-cli --version "^2" --locked
       - name: Pruebas del motor
-        working-directory: src-tauri
-        run: cargo test
+        run: cargo test --workspace
         continue-on-error: true
       - name: Empaquetar
         run: cargo tauri build --bundles nsis
@@ -32,6 +31,6 @@ jobs:
         with:
           name: conversor-de-imagen-windows
           path: |
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/conversor-imagen.exe
+            target/release/bundle/nsis/*.exe
+            target/release/conversor-imagen-app.exe
           if-no-files-found: error

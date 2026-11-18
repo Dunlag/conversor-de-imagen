@@ -4,6 +4,7 @@ use caesium::{SupportedFileTypes, parameters::CSParameters};
 use image::{ImageFormat, ImageReader};
 use rayon::prelude::*;
 use std::{
+    collections::HashSet,
     fs,
     io::{Cursor, Write},
     path::Path,
@@ -13,6 +14,19 @@ use std::{
     },
 };
 use tempfile::NamedTempFile;
+
+/// Error interno que `resolver_error` convierte en `omitido`; no llega al usuario.
+const OMITIDO: &str = "Omitido: el archivo de salida ya existe.";
+
+fn resolver_error(resultado: &mut ResultadoArchivo, error: String) {
+    if error == OMITIDO {
+        resultado.ok = true;
+        resultado.omitido = true;
+        resultado.peso_despues = resultado.peso_antes;
+    } else {
+        resultado.error = Some(error);
+    }
+}
 
 pub const LIMITE_PIXELES: u64 = 100_000_000;
 
@@ -151,12 +165,145 @@ fn tipo(formato: &str) -> SupportedFileTypes {
     }
 }
 
+struct Destino {
+    carpeta: std::path::PathBuf,
+    nombre: String,
+    extension: String,
+}
+
+impl Destino {
+    fn ruta(&self, numero: usize) -> std::path::PathBuf {
+        let sufijo = if numero == 0 {
+            String::new()
+        } else {
+            format!("_{numero}")
+        };
+        self.carpeta
+            .join(format!("{}{sufijo}.{}", self.nombre, self.extension))
+    }
+}
+
+fn destino(ruta: &str, ajustes: &Ajustes, imagen: &InfoImagen) -> Destino {
+    let formato = if ajustes.formato == "original" {
+        &imagen.formato
+    } else {
+        &ajustes.formato
+    };
+    let original = Path::new(ruta);
+    let carpeta = ajustes
+        .salida
+        .carpeta
+        .as_deref()
+        .map(Path::new)
+        .unwrap_or_else(|| {
+            original
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+        });
+    let nombre = format!(
+        "{}{}",
+        original.file_stem().unwrap_or_default().to_string_lossy(),
+        ajustes.salida.sufijo
+    );
+    // El formato se detecta por contenido; el nombre solo cambia de extensión al convertir.
+    let extension = if formato == &imagen.formato {
+        original
+            .extension()
+            .and_then(|e| e.to_str())
+            .filter(|e| !e.is_empty())
+            .unwrap_or(formato)
+    } else {
+        formato
+    };
+    Destino {
+        carpeta: carpeta.into(),
+        nombre,
+        extension: extension.into(),
+    }
+}
+
+/// Prevé nombres y conflictos sin crear carpetas, temporales ni imágenes.
+/// Los pesos se conservan: la compresión y su ahorro se conocen al procesar.
+pub fn planificar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
+    planificar_con_reservas(ruta, ajustes, &HashSet::new())
+}
+
+/// Reserva los nombres previstos para que las colisiones del lote también se simulen.
+pub fn planificar_lote(rutas: &[String], ajustes: &Ajustes) -> Vec<ResultadoArchivo> {
+    let mut reservados = HashSet::new();
+    rutas
+        .iter()
+        .map(|ruta| {
+            let resultado = planificar_con_reservas(ruta, ajustes, &reservados);
+            if resultado.ok {
+                reservados.insert(std::path::PathBuf::from(&resultado.salida));
+            }
+            resultado
+        })
+        .collect()
+}
+
+fn planificar_con_reservas(
+    ruta: &str,
+    ajustes: &Ajustes,
+    reservados: &HashSet<std::path::PathBuf>,
+) -> ResultadoArchivo {
+    let mut resultado = ResultadoArchivo {
+        ruta: ruta.into(),
+        salida: String::new(),
+        ok: false,
+        ya_optimizado: false,
+        omitido: false,
+        peso_antes: fs::metadata(ruta).map_or(0, |m| m.len()),
+        peso_despues: 0,
+        error: None,
+    };
+    let operacion = || -> Result<String, String> {
+        ajustes.validar()?;
+        let imagen = info(ruta)?;
+        if ajustes.sin_perdida && ajustes.formato == "original" && imagen.formato == "gif" {
+            return Err("libcaesium no permite garantizar compresión GIF sin pérdida.".into());
+        }
+        let destino = destino(ruta, ajustes, &imagen);
+        let mut numero = 0;
+        loop {
+            let candidato = destino.ruta(numero);
+            if ajustes.si_existe == "sobrescribir" {
+                return Ok(candidato.to_string_lossy().into());
+            }
+            let existe = match fs::symlink_metadata(&candidato) {
+                Ok(_) => true,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                Err(error) => return Err(error_io(error)),
+            };
+            if !existe && !reservados.contains(&candidato) {
+                return Ok(candidato.to_string_lossy().into());
+            }
+            if ajustes.si_existe == "omitir" {
+                return Err(OMITIDO.into());
+            }
+            numero += 1;
+        }
+    };
+    match operacion() {
+        Ok(salida) => {
+            resultado.salida = salida;
+            resultado.ok = true;
+            resultado.peso_despues = resultado.peso_antes;
+        }
+        Err(error) => resolver_error(&mut resultado, error),
+    }
+    resultado
+}
+
 pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
     let mut resultado = ResultadoArchivo {
         ruta: ruta.into(),
         salida: String::new(),
         ok: false,
         ya_optimizado: false,
+        omitido: false,
         peso_antes: fs::metadata(ruta).map_or(0, |m| m.len()),
         peso_despues: 0,
         error: None,
@@ -173,34 +320,9 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
             return Err("libcaesium no permite garantizar compresión GIF sin pérdida.".into());
         }
         let original = Path::new(ruta);
-        let carpeta = ajustes
-            .salida
-            .carpeta
-            .as_deref()
-            .map(Path::new)
-            .unwrap_or_else(|| {
-                original
-                    .parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .unwrap_or(Path::new("."))
-            });
+        let destino = destino(ruta, ajustes, &imagen);
+        let carpeta = &destino.carpeta;
         fs::create_dir_all(carpeta).map_err(error_io)?;
-        let nombre = format!(
-            "{}{}",
-            original.file_stem().unwrap_or_default().to_string_lossy(),
-            ajustes.salida.sufijo
-        );
-        // El formato se detecta por contenido; el nombre solo cambia de extensión al convertir.
-        let extension = if formato == &imagen.formato {
-            original
-                .extension()
-                .and_then(|e| e.to_str())
-                .filter(|e| !e.is_empty())
-                .unwrap_or(formato)
-        } else {
-            formato
-        };
-        let destino = carpeta.join(format!("{nombre}.{extension}"));
         let permisos = fs::metadata(original).map_err(error_io)?.permissions();
         let mut temporal = NamedTempFile::new_in(carpeta).map_err(error_io)?;
         let mut p = parametros(ajustes, &imagen);
@@ -263,7 +385,7 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
             .set_permissions(permisos)
             .map_err(error_io)?;
         temporal.as_file().sync_all().map_err(error_io)?;
-        let mut candidato = destino.clone();
+        let mut candidato = destino.ruta(0);
         let mut numero = 1;
         loop {
             if ajustes.si_existe == "sobrescribir" {
@@ -276,9 +398,9 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
                 Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
                     temporal = e.file;
                     if ajustes.si_existe == "omitir" {
-                        return Err("Omitido: el archivo de salida ya existe.".into());
+                        return Err(OMITIDO.into());
                     }
-                    candidato = carpeta.join(format!("{nombre}_{numero}.{extension}"));
+                    candidato = destino.ruta(numero);
                     numero += 1;
                 }
                 Err(e) => return Err(error_io(e)),
@@ -297,7 +419,7 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
             resultado.peso_despues = peso;
             resultado.ok = true;
         }
-        Err(e) => resultado.error = Some(e),
+        Err(e) => resolver_error(&mut resultado, e),
     }
     resultado
 }

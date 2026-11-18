@@ -279,3 +279,71 @@ Entrada nueva. Lo ya fusionado en `main` se marca como tal; lo que no lo está, 
 | `docs/seguridad.md` y conceptos de seguridad | **En curso** hasta fusionarse en `main` |
 | Tope de 100 MP y archivos normales en el código | **Pendiente** (motor) |
 | Lista de rutas permitidas, CSP completa, `cargo audit`, prueba de memoria | **Pendiente** |
+
+## 2026-11-14 · CLI `conversor-imagen`: documentación y contrato
+
+### 1. Qué se hizo en esta ronda (documentación)
+
+- **Qué:** se escribe la documentación del CLI en `docs/` antes de tener el código, para que el motor, el CLI y el wrapper npm se desarrollen contra el mismo contrato.
+- **Ficheros nuevos:** [cli.md](cli.md) (guía de uso y referencia de flags), [agentes.md](agentes.md) (guía para agentes de IA) y `docs/skill/SKILL.md` (skill para que Claude use el CLI).
+- **Ficheros actualizados:** [decisiones.md](decisiones.md) (D-018 a D-020), [conceptos.md](conceptos.md) (workspace Cargo, `optionalDependencies` por plataforma, NDJSON), este diario y la sección de comandos del `README.md`.
+- **Por qué:** el contrato del CLI (`api.md`, «Contrato del CLI») ya fija flags, salida y códigos. Documentarlo ahora permite contrastar la ayuda real con lo previsto cuando `cli/` compile, en vez de descubrir diferencias al final.
+
+### 2. Decisiones tomadas
+
+- **D-018:** workspace Cargo con el motor en `motor/`, sin Tauri. El `Cargo.toml` raíz ya declara `members = ["motor", "src-tauri"]`.
+- **D-019:** binario Rust distribuido con paquetes npm por plataforma, en lugar de reescribir el motor en Node o usar napi.
+- **D-020:** el menú interactivo solo se abre con TTY; sin terminal sale con código `2`, así que un script o un agente nunca se bloquea.
+
+### 3. Qué no está hecho
+
+- **`npm/`:** existe (wrapper y cinco paquetes de plataforma, versión `0.0.0`), sin publicar. No se ha probado la instalación real desde npm.
+- **`cargo test --workspace`:** no se ha lanzado en esta ronda.
+- **Menú interactivo con TTY:** no probado; sin terminal solo se verificó la salida con código `2`.
+
+### 4. Estado de esta ronda
+
+| Pieza | Estado |
+|---|---|
+| `docs/cli.md`, `docs/agentes.md`, `docs/skill/SKILL.md` | **Escritos.** Pendiente contrastar con `--help` |
+| D-018 a D-020 | **Escritos.** D-019 pendiente de los nombres de paquete |
+| `conceptos.md` (workspace, npm, NDJSON) | **Escrito** |
+| Sección de comandos del `README.md` | **Actualizada** (`cargo test --workspace`; motor en `motor/`) |
+| `cli/` | **Compila** (`cargo build -p conversor-imagen-cli`, 0.1.0) |
+| `npm/` | **Escrito** (sin publicar) |
+| Contraste de flags con la ayuda real (`--help`) y ejemplos | **Hecho** contra `target/debug/conversor-imagen`; ver `cli.md` |
+
+### 5. Segunda ronda: contraste con el binario
+
+- **Qué:** se ejecutaron los comandos de `cli.md`, `agentes.md` y `SKILL.md` contra el binario sobre imágenes de prueba. Las salidas de `info` en texto, `--dry-run` y los códigos de salida se copiaron de la salida real.
+- **Hallazgos que cambian el uso:** `--si-existe omitir` cuenta como fallo (`ok: false`, código `1`). **Corregido después** (ver «Omitir no es fallo»): hoy omitir sale con `ok: true`, `omitido: true` y código `0`; `procesar --json` sin rutas válidas emite NDJSON y sale con `2`; `--dry-run` deja `peso_despues == peso_antes` y no crea la carpeta de salida.
+- **Qué no se ha verificado:** instalación desde npm, el menú con TTY real, el límite de 100 MP y el color con `NO_COLOR`.
+
+
+## 2026-11-14 · Omitir no es fallo (D-021)
+
+### 1. Qué se hizo en esta ronda
+
+- **Qué:** se corrigió el contrato de `--si-existe omitir`. Antes, una línea omitida salía con `ok: false` y código `1`; ahora sale con `ok: true`, `omitido: true`, `error: null`, `salida: ""` y `peso_despues == peso_antes`. El cambio está en el motor (`motor/src/trabajo.rs`), así que app y CLI lo comparten.
+- **Docs actualizadas:** `docs/cli.md` (reglas, salida, códigos y ejemplos JSON), `docs/agentes.md` (tabla de campos, resumen y reglas del agente), `docs/skill/SKILL.md` (lectura de salida y códigos), `docs/decisiones.md` (D-021) y la entrada de bitacora anterior, que decía que omitir era fallo y ahora apunta aquí. `docs/api.md` no se tocó: ya traía el contrato nuevo.
+
+### 2. Decisiones tomadas
+
+- **D-021:** omitir no es fallo. Un agente que relanza un lote no debe ver error por saltarse lo ya hecho. Se corrige en el motor para app y CLI a la vez.
+
+### 3. Verificación
+
+- **Qué:** se compiló el CLI (`cargo build -p conversor-imagen-cli`) y se ejecutó `target/debug/conversor-imagen` sobre una copia de los fixtures de `src-tauri/tests/fixtures/` (`muestra.png`, `muestra.jpg`) en un directorio temporal.
+- **Resultados:**
+  - `procesar` con salidas ya existentes y `--si-existe omitir` → código `0`, `Correctos: 0; omitidos: 2; fallidos: 0`, líneas con `"omitido":true`.
+  - Mismo lote con un `.jpg` inválido → código `1` y `fallidos: 1`. Los omitidos no suman ahí.
+  - `--dry-run --si-existe omitir --json` → `dry_run: true`, `omitidos: 2`, código `0`.
+  - `--si-existe renombrar --json` sobre un archivo existente → `omitido: false`, `salida: out/a_min_1.webp`.
+  - Sin rutas válidas → código `2`, `fin` con `fallidos` = número de rutas rechazadas.
+
+### 4. Qué no se ha verificado
+
+- **Texto de la línea omitida:** la línea de omitido en texto sale como `Omitido: <ruta> → ` sin destino. Es correcto por diseño (no se escribe nada), pero la flecha queda sin nada detrás. Sin cambiar.
+- **App (Tauri):** no se ejecutó la app. Se afirma por lectura del código y del contrato: la línea se muestra como neutro «Omitido» y `lote:fin` lleva `omitidos`. No se ha visto en pantalla.
+- **`cargo test --workspace`:** no se ha lanzado en esta ronda.
+- **Ejemplos de `renombrar` con `--formato`/`--carpeta` de los docs:** solo se revisaron los que cambian de forma (líneas `ResultadoArchivo`, `fin`, texto de resumen, códigos). El resto de ejemplos no se volvió a ejecutar.

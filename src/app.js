@@ -147,7 +147,7 @@ function pintarLista() {
   let buenas = 0; // las filas con error no consumen color: c1..c6 de las buenas no se desplazan
   ul.replaceChildren(...estado.archivos.map((f) => {
     const r = f.resultado;
-    const ya = !!(r?.ok && r.ya_optimizado); // neutra: no consume color de «hecho» ni cuenta como ahorro
+    const ya = !!(r?.ok && (r.ya_optimizado || r.omitido)), txtYa = r?.omitido ? 'Omitido · ya existe' : 'Ya optimizado · sin cambios'; // neutra: no consume color de «hecho» ni cuenta como ahorro
     const li = el('li', 'fila' + (f.enCurso ? ' trabajando' : ya ? ' hecho ya-optimizado' : r ? (r.ok ? ` hecho c${1 + (buenas++ % 6)}` : ' fallo') : ''));
     li.dataset.ruta = f.ruta;
     // Animación de un solo uso (entrada o barrido): pintarLista reconstruye todo y no debe repetirla en cada fila.
@@ -161,7 +161,7 @@ function pintarLista() {
     const peso = r?.ok && !ya ? `${formatearPeso(r.peso_antes)} → ${formatearPeso(r.peso_despues)}` : formatearPeso(f.peso);
     const cola = el('div', 'cola');
     const pct = r?.ok && !ya ? porcentajeAhorro(r.peso_antes, r.peso_despues) : null;
-    cola.append(ya ? el('span', 'chip-neutro', 'Ya optimizado · sin cambios') : pct === null ? indicador(f, r) : el('span', 'chip', pct >= 0 ? `−${pct}%` : `+${-pct}%`));
+    cola.append(ya ? el('span', 'chip-neutro', txtYa) : pct === null ? indicador(f, r) : el('span', 'chip', pct >= 0 ? `−${pct}%` : `+${-pct}%`));
     const quitar = el('button', 'quitar', '✕');
     quitar.type = 'button'; quitar.setAttribute('aria-label', `Quitar ${f.nombre}`); quitar.disabled = estado.procesando;
     quitar.addEventListener('click', () => {
@@ -236,7 +236,7 @@ function abrirVista(f, _origen) {
     const pct = porcentajeAhorro(r.peso_antes, r.peso_despues);
     const res = columna('Resultado', `${formatearPeso(r.peso_despues)}${pct === null ? '' : ` · ${pct >= 0 ? `−${pct}` : `+${-pct}`}%`}`, r.salida);
     cols.push(res); cargarGrande(res.img, r.salida, token, 'Resultado');
-  } else if (r?.ok && r.ya_optimizado) orig.c.append(el('p', 'chip-neutro', 'Ya optimizado · sin cambios'));
+  } else if (r?.ok && (r.ya_optimizado || r.omitido)) orig.c.append(el('p', 'chip-neutro', r.omitido ? 'Omitido · ya existe' : 'Ya optimizado · sin cambios'));
   cargarGrande(orig.img, f.ruta, token, 'Original');
   $('vista-cuerpo').className = `vista-cuerpo${cols.length > 1 ? ' doble' : ''}`;
   $('vista-cuerpo').replaceChildren(...cols.map((x) => x.c));
@@ -362,7 +362,7 @@ $('comprimir').addEventListener('click', async () => {
     if (cancelado) { setProgreso(100 * resultados.length / lote.length); barra.detener(); } else setProgreso(100, true);
     titular.cambiar(tituloFinal(s, cancelado), { rafagas: false });
     $('s-archivos').textContent = String(s.hechos); $('s-ahorrado').textContent = formatearPeso(s.ahorrados); $('stats').hidden = false;
-    $('estado').textContent = `${cancelado ? 'CANCELADO. ' : ''}${s.hechos} comprimidas${s.fallidos ? `, ${s.fallidos} con error` : ''}${s.yaOptimizados ? `, ${s.yaOptimizados} YA OPTIMIZADOS` : ''}. Ahorrado: ${formatearPeso(s.ahorrados)}${s.porcentaje === null ? '' : ` (${s.porcentaje}%)`}.`;
+    $('estado').textContent = `${cancelado ? 'CANCELADO. ' : ''}${s.hechos} comprimidas${s.fallidos ? `, ${s.fallidos} con error` : ''}${s.yaOptimizados ? `, ${s.yaOptimizados} YA OPTIMIZADOS` : ''}${s.omitidos ? `, ${s.omitidos} OMITIDOS` : ''}. Ahorrado: ${formatearPeso(s.ahorrados)}${s.porcentaje === null ? '' : ` (${s.porcentaje}%)`}.`;
   } catch (e) {
     mostrarError(e); $('estado').textContent = 'El lote ha fallado.'; titular.cambiar('FALLÓ', { rafagas: false }); barra.detener();
   } finally {
