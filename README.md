@@ -1,5 +1,17 @@
 # Conversor de imagen
 
+**English** · [Español](#español)
+
+Linux desktop app that compresses, converts and resizes images in batches (inspired by Caesium). Rust backend (Tauri 2, `libcaesium` crate) and a build-free vanilla JS interface.
+
+- Formats: JPEG, PNG, WebP, GIF, TIFF.
+- Never overwrites the original unless explicitly asked to.
+- Light/dark/system theme, following the Omarchy desktop theme.
+
+License: MIT.
+
+## Español
+
 App de escritorio para Linux que comprime, convierte y redimensiona imágenes por lotes (inspirada en Caesium). Backend en Rust (Tauri 2, crate `libcaesium`) e interfaz en JS vanilla sin build.
 
 - Formatos: JPEG, PNG, WebP, GIF, TIFF (sin AVIF por ahora).
