@@ -1,4 +1,9 @@
 target/
 node_modules/
-.claude/
+# De .claude/ solo se versionan los SKILL.md de las skills del proyecto.
+.claude/*
+!.claude/skills/
+.claude/skills/**
+!.claude/skills/*/
+!.claude/skills/**/SKILL.md
 *.log
