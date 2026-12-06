@@ -16,7 +16,13 @@ cargo tauri build                # empaquetar
 cargo test --workspace           # pruebas del motor y la app
 cargo test <nombre>              # una sola prueba
 cargo clippy --workspace && cargo fmt --check
+scripts/verificar.sh             # todo lo anterior + frontend + build y humo del CLI
 ```
+
+## Verificación y correcciones (obligatorio)
+
+- **Antes de entregar** cualquier cambio, ejecuta `scripts/verificar.sh` (skill `verificar`) sobre el commit que entregas y adjunta su bloque `RESUMEN`. Sin `RESULTADO: OK` no está terminado. Si falla algo que ya fallaba en `main`, dilo y para; no lo rodees.
+- **Cuando el usuario (o una revisión) corrija algo**, apúntalo en `docs/correcciones.md` y arréglalo en el nivel más fuerte posible: a) código que lo haga imposible, b) prueba/clippy/script/CI, c) regla o skill, d) texto en docs. Si vuelve a pasar, suma una repetición y sube el nivel.
 
 ## Arquitectura
 
