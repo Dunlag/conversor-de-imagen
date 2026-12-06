@@ -31,6 +31,12 @@ scripts/verificar.sh             # todo lo anterior + frontend + build y humo de
 - `docs/api.md`: **contrato** entre ambos lados (comandos, tipos `Ajustes`/`InfoImagen`/`ResultadoArchivo`, eventos). Cámbialo primero si cambia la interfaz; motor y frontend se desarrollan contra él.
 - El original nunca se sobrescribe salvo `si_existe: "sobrescribir"` explícito; el motor valida los rangos de `Ajustes` (no confía en el frontend).
 
-## Flujo con Orca
+## Flujo de trabajo
 
-El trabajo se reparte por worktrees: `motor` (codex, solo `src-tauri/`), `frontend` (claude, solo `src/`) y `docs` (haiku, solo `docs/` salvo `api.md`, que mantiene el coordinador). El coordinador revisa y fusiona en `main`.
+Ya no se usa Orca. Los cambios los hace el agente Programador de OpenBot, cada tarea en su rama `openbot/<tarea>` con su pull request. Antes de darla por terminada:
+
+1. `scripts/verificar.sh` en verde sobre el commit que se entrega (la CI `Verificar` lo repite en GitHub en cada PR y en cada push a `main`).
+2. Revisión del agente Revisor, también de la seguridad del código. Lo que encuentre se corrige y se apunta en `docs/correcciones.md`.
+3. Merge a `main`, despliegues, force push, borrados y publicar en npm solo con el sí del usuario.
+
+`docs/api.md` sigue siendo el contrato: si cambia la interfaz entre Rust y JS, se cambia primero.

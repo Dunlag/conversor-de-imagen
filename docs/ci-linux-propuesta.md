@@ -1,6 +1,6 @@
 # Propuesta: CI de verificación en Linux
 
-> **Estado: propuesta, sin implementar.** Hoy solo existe `.github/workflows/windows.yml` (build NSIS manual o con tags `v*`). Para activarla, copia el bloque YAML a `.github/workflows/verificar.yml` en un cambio aparte.
+> **Estado: activada** en `.github/workflows/verificar.yml` (2026-12-07). El bloque de abajo es la versión original de la propuesta; la fuente de verdad es el archivo del workflow.
 
 ## Idea
 
@@ -59,4 +59,4 @@ jobs:
 - **Tiempo:** en local, en frío, clippy ≈ 3 min y tests ≈ 5 min. En el runner será más; `rust-cache` lo reduce a partir de la segunda ejecución.
 - **App Tauri:** igual que en local, el paso `app` queda `OMITIDO`. Un paso futuro podría arrancarla con `xvfb-run` y `tauri-driver` (WebDriver), pero eso es otro proyecto.
 - **No verificado:** el YAML no se ha ejecutado en GitHub. La lista de paquetes apt sigue los requisitos de Tauri 2 para Ubuntu y puede necesitar ajustes la primera vez.
-- **Hallazgo en `windows.yml`:** el paso «Pruebas del motor» tiene `continue-on-error: true`, así que un test roto no detiene el build de Windows. No se toca aquí; con esta CI de Linux los tests ya bloquearían el PR.
+- **`windows.yml`:** el paso «Pruebas del motor» tenía `continue-on-error: true` y un test roto no detenía el build; quitado el 2026-12-07 (ver `docs/correcciones.md`).
