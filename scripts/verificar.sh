@@ -3,6 +3,8 @@
 #
 #   scripts/verificar.sh            # todos los pasos
 #   scripts/verificar.sh --rapido   # sin clippy ni cargo test (formato, frontend, CLI y humo)
+#   scripts/verificar.sh --visual   # además, prueba visual de la app en una pantalla virtual
+#                                   # (local; necesita sway, grim, python3-gobject y AT-SPI)
 #
 # Imprime OK/FALLO por paso y un resumen final pensado para pegarlo como
 # prueba en una revisión. Cada paso guarda su salida completa en un log;
@@ -15,11 +17,13 @@ RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$RAIZ" || exit 1
 
 RAPIDO=0
+VISUAL=0
 for argumento in "$@"; do
   case "$argumento" in
     --rapido) RAPIDO=1 ;;
+    --visual) VISUAL=1 ;;
     -h | --help)
-      sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -32,10 +36,12 @@ done
 TEMPORAL="$(mktemp -d -t verificar-conversor.XXXXXX)"
 LOGS="$TEMPORAL/logs"
 mkdir -p "$LOGS"
-# Se conservan los logs (son la prueba); se borra la copia de imágenes de humo.
-trap 'rm -rf "$TEMPORAL/humo"' EXIT
+# Se conservan los logs y las capturas (son la prueba); se borran las copias de
+# imágenes y la configuración temporal de la app.
+trap 'rm -rf "$TEMPORAL/humo" "$TEMPORAL/visual/fotos" "$TEMPORAL/visual/xdg"' EXIT
 FIXTURES="$RAIZ/src-tauri/tests/fixtures"
 CLI="$RAIZ/target/debug/conversor-imagen"
+APP="$RAIZ/target/debug/conversor-imagen-app"
 
 RESULTADOS=()
 FALLOS=0
@@ -133,6 +139,35 @@ humo() (
   sha256sum -c <<<"$huellas"
 )
 
+# --- Prueba visual de la app -------------------------------------------------
+# Arranca un sway headless (pantalla virtual propia, no la del usuario), lanza en
+# él la app recién compilada y la maneja por accesibilidad con
+# scripts/verificar_visual.py. Las capturas quedan en $TEMPORAL/visual/capturas.
+visual() (
+  set -e
+  local dir="$TEMPORAL/visual"
+  mkdir -p "$dir/fotos" "$dir/capturas" "$dir/sway"
+  cp "$FIXTURES/muestra.jpg" "$FIXTURES/muestra.png" "$dir/fotos/"
+  for herramienta in sway grim python3; do
+    command -v "$herramienta" >/dev/null || { echo "falta $herramienta"; return 1; }
+  done
+  python3 -c 'import gi; gi.require_version("Atspi", "2.0")' \
+    || { echo "falta python3-gobject con Atspi"; return 1; }
+  cat >"$dir/sway/config" <<CONFIG
+output HEADLESS-1 resolution 1280x900
+default_border none
+exec sh -c 'echo "\$WAYLAND_DISPLAY" > "$dir/sway/display"'
+CONFIG
+  env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE \
+    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
+    sway -c "$dir/sway/config" >"$dir/sway/sway.log" 2>&1 &
+  SWAY_PID=$! # global de la subshell: el trap corre cuando ya no hay variables locales
+  trap 'kill "$SWAY_PID" 2>/dev/null; wait "$SWAY_PID" 2>/dev/null || true' EXIT
+  for _ in $(seq 50); do [[ -s $dir/sway/display ]] && break; sleep 0.2; done
+  [[ -s $dir/sway/display ]] || { echo "sway headless no arrancó"; cat "$dir/sway/sway.log"; return 1; }
+  WAYLAND_DISPLAY="$(cat "$dir/sway/display")" python3 -I "$RAIZ/scripts/verificar_visual.py" "$APP" "$dir"
+)
+
 echo "Verificación de conversor de imagen"
 echo "Rama: $(git rev-parse --abbrev-ref HEAD) · commit: $(git rev-parse --short HEAD)$( [[ -n $(git status --porcelain) ]] && echo ' (+ cambios sin commit)')"
 echo
@@ -155,7 +190,17 @@ elif [[ ! -x $CLI ]]; then
 else
   paso humo "prueba de humo del CLI" humo
 fi
-omitir app "app Tauri en pantalla" "sin verificación automática"
+if ((VISUAL)); then
+  paso app-build "cargo build app" cargo build -p conversor-imagen --bin conversor-imagen-app
+  if [[ $ESTADO_PASO != OK ]]; then
+    fallo_sin_ejecutar app "app Tauri en pantalla virtual" "no se ejecuta: falló el build"
+  else
+    paso app "app Tauri en pantalla virtual" visual
+    [[ -d $TEMPORAL/visual/capturas ]] && echo "           capturas: $TEMPORAL/visual/capturas"
+  fi
+else
+  omitir app "app Tauri en pantalla" "usa --visual (local, necesita sway)"
+fi
 
 echo
 echo "===== RESUMEN ====="

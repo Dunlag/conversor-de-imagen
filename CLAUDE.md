@@ -16,7 +16,7 @@ cargo tauri build                # empaquetar
 cargo test --workspace           # pruebas del motor y la app
 cargo test <nombre>              # una sola prueba
 cargo clippy --workspace && cargo fmt --check
-scripts/verificar.sh             # todo lo anterior + frontend + build y humo del CLI
+scripts/verificar.sh             # todo lo anterior + frontend + build y humo del CLI (--visual: app en pantalla virtual)
 ```
 
 ## Verificación y correcciones (obligatorio)
