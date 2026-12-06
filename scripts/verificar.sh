@@ -148,6 +148,13 @@ humo() (
 # Arranca un sway headless (pantalla virtual propia, no la del usuario), lanza en
 # él la app recién compilada y la maneja por accesibilidad con
 # scripts/verificar_visual.py. Las capturas quedan en $TEMPORAL/visual/capturas.
+# Pide a sway que termine; si en 10 s no lo hace, lo mata. Nunca se queda esperando.
+parar_sway() {
+  kill "$SWAY_PID" 2>/dev/null || return 0
+  for _ in $(seq 50); do kill -0 "$SWAY_PID" 2>/dev/null || return 0; sleep 0.2; done
+  kill -9 "$SWAY_PID" 2>/dev/null || true
+}
+
 visual() (
   set -e
   local dir="$TEMPORAL/visual"
@@ -167,7 +174,7 @@ CONFIG
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
     sway -c "$dir/sway/config" >"$dir/sway/sway.log" 2>&1 &
   SWAY_PID=$! # global de la subshell: el trap corre cuando ya no hay variables locales
-  trap 'kill "$SWAY_PID" 2>/dev/null; wait "$SWAY_PID" 2>/dev/null || true' EXIT
+  trap 'parar_sway' EXIT
   for _ in $(seq 50); do [[ -s $dir/sway/display ]] && break; sleep 0.2; done
   [[ -s $dir/sway/display ]] || { echo "sway headless no arrancó"; cat "$dir/sway/sway.log"; return 1; }
   WAYLAND_DISPLAY="$(cat "$dir/sway/display")" python3 -I "$RAIZ/scripts/verificar_visual.py" "$APP" "$dir"

@@ -182,12 +182,19 @@ def main():
         paso("elegir WEBP y comprimir")
         pulsar(esperar(lambda: buscar(principal, "radio button", "WEBP"), 10, "la opción WEBP"))
         pulsar(esperar(lambda: buscar(principal, "button", "COMPRIMIR"), 10, "el botón COMPRIMIR"))
-        estado = esperar(lambda: buscar(principal, contiene="comprimidas"), 60, "el resumen del lote")
-        texto = texto_de(estado)
+        # Espera al resumen FINAL: durante el lote el estado dice «Procesando n / 2…»
+        # y no hay que aceptar un texto intermedio.
+        def resumen_final():
+            nodo = buscar(principal, "status bar")
+            valor = texto_de(nodo).upper() if nodo is not None else ""
+            fin = valor.startswith("2 COMPRIMIDAS") or "ERROR" in valor or "FALL" in valor
+            return valor if fin else None
+
+        texto = esperar(resumen_final, 60, "el resumen final del lote")
         print(f"  estado: {texto}", flush=True)
         time.sleep(1)  # deja terminar la animación antes de capturar
         captura(capturas, "03-resultado.png")
-        if not texto.upper().startswith("2 COMPRIMIDAS") or "ERROR" in texto.upper():
+        if not texto.startswith("2 COMPRIMIDAS") or "ERROR" in texto:
             fallo(f"resumen inesperado: {texto}")
     except BaseException:
         try:
