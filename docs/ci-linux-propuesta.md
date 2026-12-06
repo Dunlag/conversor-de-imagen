@@ -17,9 +17,14 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# En un PR, un push nuevo cancela la verificación anterior; en main nunca se
+# cancela, para que cada commit de main quede verificado.
 concurrency:
   group: verificar-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   linux:
@@ -32,7 +37,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24  # el script exige Node >= 22.12 (ESM sin package.json)
       # Tauri 2 (webkit2gtk 4.1) para compilar src-tauri en clippy/test,
       # y cmake + nasm para mozjpeg-sys (libcaesium).
       - name: Dependencias del sistema
@@ -48,6 +53,8 @@ jobs:
 
 ## Decisiones y riesgos
 
+- **Permisos:** `contents: read`; la verificación no necesita escribir en el repositorio.
+- **Node:** 24. El script falla con un mensaje claro si Node es < 22.12, porque los tests importan módulos ESM de `src/` sin `package.json` y las versiones anteriores no lo detectan solas.
 - **Disparadores:** PR y push a `main`, para que nada entre en `main` sin pasar la verificación. Se puede añadir como *required check* en la protección de rama (requiere al usuario).
 - **Tiempo:** en local, en frío, clippy ≈ 3 min y tests ≈ 5 min. En el runner será más; `rust-cache` lo reduce a partir de la segunda ejecución.
 - **App Tauri:** igual que en local, el paso `app` queda `OMITIDO`. Un paso futuro podría arrancarla con `xvfb-run` y `tauri-driver` (WebDriver), pero eso es otro proyecto.

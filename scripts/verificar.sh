@@ -32,6 +32,8 @@ done
 TEMPORAL="$(mktemp -d -t verificar-conversor.XXXXXX)"
 LOGS="$TEMPORAL/logs"
 mkdir -p "$LOGS"
+# Se conservan los logs (son la prueba); se borra la copia de imágenes de humo.
+trap 'rm -rf "$TEMPORAL/humo"' EXIT
 FIXTURES="$RAIZ/src-tauri/tests/fixtures"
 CLI="$RAIZ/target/debug/conversor-imagen"
 
@@ -39,24 +41,49 @@ RESULTADOS=()
 FALLOS=0
 INICIO_TOTAL=$SECONDS
 
+ESTADO_PASO=""
+
 # paso <id> <descripción> <comando...>
+# El comando NO va dentro de un `if`: bash desactiva `set -e` en todo lo que
+# corre como condición, incluidas las funciones y subshells que llama, y humo()
+# depende de `set -e` (ver docs/correcciones.md, 2026-12-07).
 paso() {
   local id="$1" descripcion="$2"
   shift 2
   local log="$LOGS/$id.log" inicio=$SECONDS
   printf '%-10s %s ... ' "$id" "$descripcion"
-  if "$@" >"$log" 2>&1; then
-    local estado="OK"
-  else
-    local estado="FALLO"
+  "$@" >"$log" 2>&1
+  local codigo=$?
+  local estado="OK"
+  if ((codigo != 0)); then
+    estado="FALLO"
     FALLOS=$((FALLOS + 1))
   fi
+  ESTADO_PASO=$estado
   local duracion=$((SECONDS - inicio))
   printf '%s (%ss)\n' "$estado" "$duracion"
   if [[ $estado == FALLO ]]; then
     tail -n 25 "$log" | sed 's/^/    | /'
   fi
   RESULTADOS+=("$(printf '%-6s %-10s %s (%ss)' "$estado" "$id" "$descripcion" "$duracion")")
+}
+
+# fallo_sin_ejecutar <id> <descripción> <motivo>: cuenta como fallo.
+fallo_sin_ejecutar() {
+  printf '%-10s %s ... FALLO (%s)\n' "$1" "$2" "$3"
+  RESULTADOS+=("$(printf '%-6s %-10s %s (%s)' "FALLO" "$1" "$2" "$3")")
+  FALLOS=$((FALLOS + 1))
+}
+
+# Node < 22.12 no detecta solo que los .js de src/ son ESM (no hay package.json).
+frontend() {
+  local version
+  version="$(node -p 'process.versions.node')" || return 1
+  if ! node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=12)?0:1)'; then
+    echo "Node $version es demasiado antiguo: hace falta Node >= 22.12 (ESM sin package.json)."
+    return 1
+  fi
+  node --test tests-frontend
 }
 
 omitir() {
@@ -118,13 +145,15 @@ else
   paso clippy "cargo clippy -D warnings" cargo clippy --workspace --all-targets -- -D warnings
   paso test "cargo test --workspace" cargo test --workspace
 fi
-paso frontend "node --test tests-frontend" node --test tests-frontend
+paso frontend "node --test tests-frontend" frontend
 paso cli "cargo build CLI" cargo build -p conversor-imagen-cli
-if [[ -x $CLI ]]; then
-  paso humo "prueba de humo del CLI" humo
+# Si el build falla no se prueba un binario viejo que pudiera quedar en target/.
+if [[ $ESTADO_PASO != OK ]]; then
+  fallo_sin_ejecutar humo "prueba de humo del CLI" "no se ejecuta: falló el build"
+elif [[ ! -x $CLI ]]; then
+  fallo_sin_ejecutar humo "prueba de humo del CLI" "no hay binario en $CLI"
 else
-  omitir humo "prueba de humo del CLI" "no hay binario"
-  FALLOS=$((FALLOS + 1))
+  paso humo "prueba de humo del CLI" humo
 fi
 omitir app "app Tauri en pantalla" "sin verificación automática"
 
