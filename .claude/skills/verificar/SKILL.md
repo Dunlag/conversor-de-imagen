@@ -55,7 +55,7 @@ Si añades o renombras botones o textos que usa el flujo (`AÑADIR IMÁGENES`, `
 
 - Termina con un bloque `===== RESUMEN =====` y `RESULTADO: OK` o `RESULTADO: FALLO (n paso(s))`. El código de salida es 0 solo si todo pasa.
 - Un paso que falla muestra sus últimas 25 líneas; el log completo está en la ruta `logs:` del resumen.
-- **Prueba para la revisión:** pega el bloque de resumen entero (y con `--visual`, las rutas de las capturas) (incluye fecha, rama y commit). Si dice `(+ cambios sin commit)`, haz commit y vuelve a ejecutarlo antes de entregar.
+- **Prueba para la revisión:** pega el bloque de resumen entero (incluye fecha, rama y commit) y, con `--visual`, las rutas de las capturas. Si dice `(+ cambios sin commit)`, haz commit y vuelve a ejecutarlo antes de entregar.
 
 ## Reglas
 
