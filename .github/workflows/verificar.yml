@@ -36,5 +36,11 @@ jobs:
             build-essential cmake nasm pkg-config \
             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
             libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
+      # Descarga aparte y con reintentos: un fallo de red del runner no debe
+      # parecer un fallo de clippy (pasó el 2026-12-07, ver docs/correcciones.md).
+      - name: Descargar dependencias
+        run: cargo fetch --locked || (sleep 15 && cargo fetch --locked) || (sleep 45 && cargo fetch --locked)
       - name: Verificación
+        env:
+          CARGO_NET_OFFLINE: "true"
         run: scripts/verificar.sh

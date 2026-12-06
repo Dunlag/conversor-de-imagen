@@ -43,6 +43,9 @@ FIXTURES="$RAIZ/src-tauri/tests/fixtures"
 CLI="$RAIZ/target/debug/conversor-imagen"
 APP="$RAIZ/target/debug/conversor-imagen-app"
 
+# En la CI de un PR el checkout está en HEAD separado: usa el nombre de la rama.
+RAMA="${GITHUB_HEAD_REF:-$(git rev-parse --abbrev-ref HEAD)}"
+
 RESULTADOS=()
 FALLOS=0
 INICIO_TOTAL=$SECONDS
@@ -89,7 +92,9 @@ frontend() {
     echo "Node $version es demasiado antiguo: hace falta Node >= 22.12 (ESM sin package.json)."
     return 1
   fi
-  node --test tests-frontend
+  # Archivos explícitos: con una carpeta, Node 24 intenta cargarla como módulo
+  # y falla (Node 26 sí la recorre). Ver docs/correcciones.md, 2026-12-07.
+  node --test tests-frontend/*.test.js
 }
 
 omitir() {
@@ -169,7 +174,7 @@ CONFIG
 )
 
 echo "Verificación de conversor de imagen"
-echo "Rama: $(git rev-parse --abbrev-ref HEAD) · commit: $(git rev-parse --short HEAD)$( [[ -n $(git status --porcelain) ]] && echo ' (+ cambios sin commit)')"
+echo "Rama: $RAMA · commit: $(git rev-parse --short HEAD)$( [[ -n $(git status --porcelain) ]] && echo ' (+ cambios sin commit)')"
 echo
 
 paso fmt "cargo fmt --check" cargo fmt --all --check
@@ -204,7 +209,7 @@ fi
 
 echo
 echo "===== RESUMEN ====="
-echo "Fecha: $(date '+%Y-%m-%d %H:%M') · rama $(git rev-parse --abbrev-ref HEAD) · commit $(git rev-parse --short HEAD)"
+echo "Fecha: $(date '+%Y-%m-%d %H:%M') · rama $RAMA · commit $(git rev-parse --short HEAD)"
 printf '%s\n' "${RESULTADOS[@]}"
 echo "Tiempo total: $((SECONDS - INICIO_TOTAL))s · logs: $LOGS"
 if ((FALLOS)); then
