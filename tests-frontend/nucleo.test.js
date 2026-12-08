@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { limitarConcurrencia } from '../src/nucleo/cola.js';
 import { formatearPeso } from '../src/nucleo/formato.js';
-import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado } from '../src/nucleo/ahorro.js';
+import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado, textoEstado } from '../src/nucleo/ahorro.js';
 import { ajustesPorDefecto, validarAjustes, erroresDeAjustes } from '../src/nucleo/ajustes.js';
 import { resolverTema } from '../src/tema-puro.js';
 
@@ -85,6 +85,21 @@ test('resumenLote: omitidos aparte, sin bytes ni hechos/fallidos; titular sin FA
   assert.deepEqual([solo.hechos, solo.fallidos, solo.omitidos, solo.bytesAntes], [0, 0, 1, 0]);
   assert.equal(tituloFinal(solo, false), 'SIN CAMBIOS');
   assert.equal(tituloFinal(resumenLote([om, { ok: false }]), false), 'FALLÓ');
+});
+
+test('textoEstado', () => {
+  const normal = { hechos: 2, fallidos: 0, yaOptimizados: 0, omitidos: 0, ahorrados: 600, porcentaje: 60 };
+  assert.equal(textoEstado(normal, false), '2 comprimidas. Ahorrado: 600 B (60%).');
+  assert.equal(
+    textoEstado({ hechos: 3, fallidos: 1, yaOptimizados: 2, omitidos: 4, ahorrados: 100, porcentaje: 10 }, false),
+    '3 comprimidas, 1 con error, 2 YA OPTIMIZADOS, 4 OMITIDOS. Ahorrado: 100 B (10%).',
+  );
+  assert.equal(textoEstado(normal, true), 'CANCELADO. 2 comprimidas. Ahorrado: 600 B (60%).');
+  assert.equal(textoEstado({ ...normal, porcentaje: null }, false), '2 comprimidas. Ahorrado: 600 B.');
+  assert.equal(
+    textoEstado({ hechos: 1, fallidos: 0, yaOptimizados: 0, omitidos: 0, ahorrados: -2048, porcentaje: -10 }, false),
+    '1 comprimidas. Ocupa 2,0 KB más (+10%).',
+  );
 });
 
 test('hayResultado', () => {
