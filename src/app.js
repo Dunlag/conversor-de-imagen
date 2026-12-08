@@ -3,7 +3,7 @@ import { crearTitular, crearBarra } from './fluido.js';
 import { aplicarTema, TEMAS } from './tema.js';
 import { huellaTema } from './tema-puro.js';
 import { formatearPeso, textoLista, nombreArchivo } from './nucleo/formato.js';
-import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado } from './nucleo/ahorro.js';
+import { porcentajeAhorro, resumenLote, tituloFinal, hayResultado, textoEstado } from './nucleo/ahorro.js';
 import { crearEstimador } from './nucleo/progreso.js';
 import { parsearCalidad, esCalidadExacta, ajustarCalidad } from './nucleo/calidad.js';
 import { puedeSobrescribirOriginales } from './nucleo/sobrescritura.js';
@@ -361,8 +361,8 @@ $('comprimir').addEventListener('click', async () => {
     // Cancelado: la barra se queda donde iba (no «termina» al 100 %).
     if (cancelado) { setProgreso(100 * resultados.length / lote.length); barra.detener(); } else setProgreso(100, true);
     titular.cambiar(tituloFinal(s, cancelado), { rafagas: false });
-    $('s-archivos').textContent = String(s.hechos); $('s-ahorrado').textContent = formatearPeso(s.ahorrados); $('stats').hidden = false;
-    $('estado').textContent = `${cancelado ? 'CANCELADO. ' : ''}${s.hechos} comprimidas${s.fallidos ? `, ${s.fallidos} con error` : ''}${s.yaOptimizados ? `, ${s.yaOptimizados} YA OPTIMIZADOS` : ''}${s.omitidos ? `, ${s.omitidos} OMITIDOS` : ''}. Ahorrado: ${formatearPeso(s.ahorrados)}${s.porcentaje === null ? '' : ` (${s.porcentaje}%)`}.`;
+    $('s-archivos').textContent = String(s.hechos); $('s-ahorrado').textContent = formatearPeso(Math.max(0, s.ahorrados)); $('stats').hidden = false;
+    $('estado').textContent = textoEstado(s, cancelado);
   } catch (e) {
     mostrarError(e); $('estado').textContent = 'El lote ha fallado.'; titular.cambiar('FALLÓ', { rafagas: false }); barra.detener();
   } finally {

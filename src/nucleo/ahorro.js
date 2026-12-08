@@ -1,4 +1,5 @@
 // Lógica pura: ahorro por archivo y resumen del lote.
+import { formatearPeso } from './formato.js';
 // Porcentaje entero ahorrado; negativo si el resultado pesa más. null si no hay datos válidos.
 export function porcentajeAhorro(antes, despues) {
   if (!(antes > 0) || !Number.isFinite(despues) || despues < 0) return null;
@@ -26,3 +27,20 @@ export function tituloFinal(resumen, cancelado) {
 
 // ¿Hay un resultado distinto del original que comparar? (ok, con archivo nuevo y no «ya optimizado»)
 export const hayResultado = (r) => !!(r?.ok && !r.ya_optimizado && !r.omitido && r.salida);
+
+// Texto de estado al cerrar un lote. Si pesa más que el original, no dice «Ahorrado: —».
+export function textoEstado(resumen, cancelado) {
+  const { hechos, fallidos, yaOptimizados, omitidos, ahorrados, porcentaje } = resumen;
+  let texto = `${cancelado ? 'CANCELADO. ' : ''}${hechos} comprimidas`;
+  if (fallidos) texto += `, ${fallidos} con error`;
+  if (yaOptimizados) texto += `, ${yaOptimizados} YA OPTIMIZADOS`;
+  if (omitidos) texto += `, ${omitidos} OMITIDOS`;
+  if (ahorrados < 0) {
+    texto += `. Ocupa ${formatearPeso(-ahorrados)} más`;
+    if (porcentaje !== null) texto += ` (+${-porcentaje}%)`;
+  } else {
+    texto += `. Ahorrado: ${formatearPeso(ahorrados)}`;
+    if (porcentaje !== null) texto += ` (${porcentaje}%)`;
+  }
+  return `${texto}.`;
+}
