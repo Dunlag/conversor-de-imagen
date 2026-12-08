@@ -124,7 +124,7 @@ test('limitarConcurrencia nunca pasa del máximo y completa todo', async () => {
 import { crearEstimador, TOPE } from '../src/nucleo/progreso.js';
 import { dimensionesResultantes, escalaDibujo } from '../src/nucleo/redimension.js';
 import { tiraCalidad } from '../src/nucleo/ascii.js';
-import { parsearCalidad, esCalidadExacta, ajustarCalidad } from '../src/nucleo/calidad.js';
+import { limitarCalidad, parsearCalidad, esCalidadExacta, ajustarCalidad } from '../src/nucleo/calidad.js';
 import { readFileSync } from 'node:fs';
 import { contraste, textoSobre, ajustarContraste, tokensDeOmarchy } from '../src/omarchy.js';
 import { textoLista, nombreArchivo } from '../src/nucleo/formato.js';
@@ -185,6 +185,15 @@ test('medidor segmentado', () => {
   assert.equal(segmentosEncendidos(1), 1);
   assert.equal(segmentosEncendidos(100), 6);
   assert.equal(segmentosEncendidos(1e9), 12);
+});
+
+test('limitarCalidad', () => {
+  assert.equal(limitarCalidad(50), 50);
+  assert.equal(limitarCalidad(0), 1);
+  assert.equal(limitarCalidad(-20), 1);
+  assert.equal(limitarCalidad(150), 100);
+  assert.equal(limitarCalidad(49.5), 50);
+  assert.equal(limitarCalidad(99.4), 99);
 });
 
 test('calidad: parseo, clamp, exactitud y flechas', () => {
