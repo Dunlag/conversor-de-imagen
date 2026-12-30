@@ -120,7 +120,9 @@ fn expandir(rutas: Vec<String>, recursivo: bool) -> Vec<String> {
                 if recursivo && !entrada.is_symlink() {
                     visitar(&entrada, true, vistos, archivos);
                 }
-            } else {
+            } else if !entrada.is_symlink() {
+                // Enlaces a archivos: se ignoran al recorrer (pueden apuntar fuera de la
+                // carpeta elegida); si el usuario nombra la ruta, entra por !ruta.is_dir().
                 archivos.push(entrada.to_string_lossy().into());
             }
         }

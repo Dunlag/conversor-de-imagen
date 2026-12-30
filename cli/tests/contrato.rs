@@ -249,6 +249,55 @@ fn carpetas_solo_recursivas_con_flag_y_sin_ciclos() {
     assert!(sub.join("otra_min.webp").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn al_recorrer_carpeta_se_omit_enlaces_simbolicos_a_archivos() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let afuera = tempfile::tempdir().unwrap();
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../src-tauri/tests/fixtures/muestra.jpg");
+    let fuera = afuera.path().join("privada.jpg");
+    fs::copy(&fixture, &fuera).unwrap();
+    let dentro = carpeta.path().join("fotos");
+    fs::create_dir(&dentro).unwrap();
+    fs::copy(&fixture, dentro.join("vacaciones.jpg")).unwrap();
+    std::os::unix::fs::symlink(&fuera, dentro.join("clon.jpg")).unwrap();
+    // Al recorrer la carpeta solo se procesa el archivo real, no el enlace ajeno.
+    let recorrido = ejecutar(&["info", dentro.to_str().unwrap(), "--recursivo", "--json"]);
+    assert_eq!(recorrido.status.code(), Some(0), "{recorrido:?}");
+    let lineas = objetos(&recorrido);
+    assert_eq!(lineas.len(), 1);
+    assert!(
+        lineas[0]["ruta"]
+            .as_str()
+            .unwrap()
+            .ends_with("vacaciones.jpg")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn enlace_nombrado_directamente_si_se_procesa() {
+    let afuera = tempfile::tempdir().unwrap();
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../src-tauri/tests/fixtures/muestra.jpg");
+    let fuera = afuera.path().join("privada.jpg");
+    fs::copy(&fixture, &fuera).unwrap();
+    let enlace = afuera.path().join("clon.jpg");
+    std::os::unix::fs::symlink(&fuera, &enlace).unwrap();
+    let salida = ejecutar(&[
+        "procesar",
+        enlace.to_str().unwrap(),
+        "--formato",
+        "webp",
+        "--json",
+    ]);
+    assert_eq!(salida.status.code(), Some(0), "{salida:?}");
+    let lineas = objetos(&salida);
+    assert_eq!(lineas[0]["ok"], true);
+    assert!(lineas[0]["salida"].as_str().unwrap().ends_with(".webp"));
+}
+
 #[test]
 fn flags_de_ajustes_aceptan_valores_validos() {
     let (_carpeta, ruta) = preparar();
