@@ -435,6 +435,27 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
     resultado
 }
 
+/// Ejecuta el procesado de un archivo sin caer si una biblioteca entra en
+/// pánico: el pánico se convierte en un resultado con error en español.
+pub fn sin_caer(
+    ruta: &str,
+    f: impl FnOnce() -> ResultadoArchivo + std::panic::UnwindSafe,
+) -> ResultadoArchivo {
+    match std::panic::catch_unwind(f) {
+        Ok(resultado) => resultado,
+        Err(_) => ResultadoArchivo {
+            ruta: ruta.into(),
+            salida: String::new(),
+            ok: false,
+            ya_optimizado: false,
+            omitido: false,
+            peso_antes: fs::metadata(ruta).map_or(0, |m| m.len()),
+            peso_despues: 0,
+            error: Some("El archivo hizo fallar el procesado interno.".into()),
+        },
+    }
+}
+
 pub fn lote(
     rutas: &[String],
     ajustes: &Ajustes,
@@ -448,7 +469,11 @@ pub fn lote(
             if cancelado.load(Ordering::SeqCst) {
                 return None;
             }
-            let resultado = procesar_archivo(ruta, ajustes);
+            // Un pánico en una biblioteca no debe cancelar el resto del lote.
+            let resultado = sin_caer(
+                ruta,
+                std::panic::AssertUnwindSafe(|| procesar_archivo(ruta, ajustes)),
+            );
             // Serializar el contador junto al envío mantiene el progreso monótono.
             let mut hechos = hechos.lock().unwrap_or_else(|e| e.into_inner());
             *hechos += 1;

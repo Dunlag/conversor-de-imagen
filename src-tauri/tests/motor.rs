@@ -601,6 +601,18 @@ fn rechaza_archivos_de_mas_de_512_megabytes() {
     assert_eq!(trabajo::info(ruta.to_str().unwrap()).unwrap_err(), esperado);
 }
 
+#[test]
+fn un_panico_en_un_archivo_no_tumba_el_lote() {
+    let (_carpeta, ruta) = preparar("jpg");
+    let resultado = trabajo::sin_caer(&ruta, || panic!("simulado"));
+    assert!(!resultado.ok);
+    assert_eq!(
+        resultado.error.as_deref(),
+        Some("El archivo hizo fallar el procesado interno.")
+    );
+    assert_eq!(resultado.ruta, ruta);
+}
+
 fn rechazar_archivo_no_normal(ruta: PathBuf) {
     con_timeout(move || {
         let ruta = ruta.to_str().unwrap();
