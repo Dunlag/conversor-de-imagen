@@ -163,6 +163,37 @@ fn errores_de_archivo_no_interrumpen_el_lote() {
     assert!(carpeta.path().join("muestra_min.webp").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn nombres_con_control_no_manipulan_la_salida_de_texto() {
+    // Un nombre con ESC y salto de línea no debe llegar crudo a la terminal.
+    let carpeta = tempfile::tempdir().unwrap();
+    let raro = carpeta.path().join("muestra\u{1b}[2J\n.jpg");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../src-tauri/tests/fixtures/muestra.jpg"),
+        &raro,
+    )
+    .unwrap();
+    let info = ejecutar(&["info", raro.to_str().unwrap()]);
+    assert_eq!(info.status.code(), Some(0), "{info:?}");
+    let texto = String::from_utf8(info.stdout).unwrap();
+    assert!(!texto.contains('\u{1b}'), "ESC sin escapar: {texto:?}");
+    assert_eq!(
+        texto.lines().count(),
+        2,
+        "líneas extra por el salto de línea: {texto:?}"
+    );
+    let procesar = ejecutar(&["procesar", raro.to_str().unwrap(), "--formato", "webp"]);
+    assert_eq!(procesar.status.code(), Some(0), "{procesar:?}");
+    let texto = String::from_utf8(procesar.stdout).unwrap();
+    assert!(!texto.contains('\u{1b}'), "ESC sin escapar: {texto:?}");
+    assert_eq!(
+        texto.lines().count(),
+        2,
+        "líneas extra por el salto de línea: {texto:?}"
+    );
+}
+
 #[test]
 fn uso_invalido_y_menu_sin_tty_salen_con_dos() {
     let (_carpeta, ruta) = preparar();
