@@ -672,6 +672,59 @@ fn sobrescribir_no_escribe_dos_entradas_con_mismo_destino() {
     assert!(!salida.join("x.jpg").exists());
 }
 
+#[test]
+fn simulacion_de_lote_avisa_de_colisiones_al_sobrescribir() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let a_png = carpeta.path().join("a.png");
+    let a_webp = carpeta.path().join("a.webp");
+    fs::copy(fixture("png"), &a_png).unwrap();
+    fs::copy(fixture("png"), &a_webp).unwrap();
+    let mut ajustes = Ajustes::default();
+    ajustes.formato = "webp".into();
+    ajustes.salida.sufijo.clear();
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![
+        a_png.to_string_lossy().into(),
+        a_webp.to_string_lossy().into(),
+    ];
+    let simulacion = trabajo::planificar_lote(&rutas, &ajustes);
+    // La simulación decide igual que el lote real: colisión con error en español.
+    assert!(
+        simulacion.iter().all(|r| !r.ok
+            && r.error.as_deref() == Some("El destino coincide con otro archivo del lote.")),
+        "{simulacion:?}"
+    );
+    // Nada se escribe en disco: sigue existiendo solo lo que se puso.
+    assert_eq!(fs::read_dir(carpeta.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn simulacion_de_lote_avisa_de_mismo_destino() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let salida = carpeta.path().join("salida");
+    let dir1 = carpeta.path().join("dir1");
+    let dir2 = carpeta.path().join("dir2");
+    fs::create_dir(&salida).unwrap();
+    fs::create_dir(&dir1).unwrap();
+    fs::create_dir(&dir2).unwrap();
+    let x1 = dir1.join("x.jpg");
+    let x2 = dir2.join("x.jpg");
+    fs::copy(fixture("jpg"), &x1).unwrap();
+    fs::copy(fixture("jpg"), &x2).unwrap();
+    let mut ajustes = Ajustes::default();
+    ajustes.salida.carpeta = Some(salida.to_string_lossy().into());
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![x1.to_string_lossy().into(), x2.to_string_lossy().into()];
+    let simulacion = trabajo::planificar_lote(&rutas, &ajustes);
+    assert!(
+        simulacion.iter().all(|r| !r.ok
+            && r.error.as_deref() == Some("El destino coincide con otro archivo del lote.")),
+        "{simulacion:?}"
+    );
+    // La carpeta de salida se queda vacía: la simulación no escribe nada.
+    assert_eq!(fs::read_dir(&salida).unwrap().count(), 0);
+}
+
 fn rechazar_archivo_no_normal(ruta: PathBuf) {
     con_timeout(move || {
         let ruta = ruta.to_str().unwrap();

@@ -237,11 +237,22 @@ pub fn planificar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
 
 /// Reserva los nombres previstos para que las colisiones del lote también se simulen.
 pub fn planificar_lote(rutas: &[String], ajustes: &Ajustes) -> Vec<ResultadoArchivo> {
+    // Al sobrescribir, la simulación decide igual que el lote real: las entradas
+    // que colisionan se informan con error y sin escribir nada.
+    let colision = if ajustes.si_existe == "sobrescribir" {
+        colisiones_sobrescritura(rutas, ajustes)
+    } else {
+        HashSet::new()
+    };
     let mut reservados = HashSet::new();
     rutas
         .iter()
         .map(|ruta| {
-            let resultado = planificar_con_reservas(ruta, ajustes, &reservados);
+            let resultado = if colision.contains(ruta.as_str()) {
+                resultado_colision(ruta)
+            } else {
+                planificar_con_reservas(ruta, ajustes, &reservados)
+            };
             if resultado.ok {
                 reservados.insert(std::path::PathBuf::from(&resultado.salida));
             }
