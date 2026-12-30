@@ -1,6 +1,6 @@
 use conversor_imagen::{
     ajustes, tema,
-    tipos::{Ajustes, Redimension},
+    tipos::{Ajustes, InfoImagen, Redimension},
     trabajo,
 };
 use std::{
@@ -564,6 +564,473 @@ fn rechaza_mas_de_cien_megapixeles_desde_cabecera_sin_decodificar() {
         u64::from(info.ancho) * u64::from(info.alto),
         trabajo::LIMITE_PIXELES
     );
+}
+
+#[test]
+fn rechaza_redimension_que_pida_mas_de_cien_megapixeles_de_salida() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let ruta = carpeta.path().join("estrecha.png");
+    // 1 × 100 000 px cabecera: dentro del límite de entrada, pero «ancho 1280»
+    // pediría una salida de 1280 × 128 000 000 px que agota la memoria.
+    fs::write(&ruta, png_solo_cabecera(1, 100_000)).unwrap();
+    con_timeout(move || {
+        let resultado = trabajo::procesar_archivo(
+            ruta.to_str().unwrap(),
+            &Ajustes {
+                redimension: Redimension::Ancho { valor: 1280 },
+                ..Ajustes::default()
+            },
+        );
+        assert!(!resultado.ok);
+        assert_eq!(
+            resultado.error.as_deref(),
+            Some("La imagen de salida sería demasiado grande (máx. 100 megapíxeles).")
+        );
+    });
+    assert_eq!(fs::read_dir(carpeta.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn rechaza_archivos_de_mas_de_512_megabytes() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let ruta = carpeta.path().join("enorme.png");
+    // Disperso: ocupa poco en disco pero informa un tamaño que no cabe en el límite.
+    let archivo = fs::File::create(&ruta).unwrap();
+    archivo.set_len(trabajo::LIMITE_BYTES + 1).unwrap();
+    let esperado = "El archivo es demasiado grande (máx. 512 MB).";
+    assert_eq!(trabajo::info(ruta.to_str().unwrap()).unwrap_err(), esperado);
+}
+
+#[test]
+fn un_panico_en_un_archivo_no_tumba_el_lote() {
+    let (_carpeta, ruta) = preparar("jpg");
+    let resultado = trabajo::sin_caer(&ruta, || panic!("simulado"));
+    assert!(!resultado.ok);
+    assert_eq!(
+        resultado.error.as_deref(),
+        Some("El archivo hizo fallar el procesado interno.")
+    );
+    assert_eq!(resultado.ruta, ruta);
+}
+
+#[test]
+fn sobrescribir_no_pisa_otra_entrada_del_lote() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let a_png = carpeta.path().join("a.png");
+    let a_webp = carpeta.path().join("a.webp");
+    // Ambos son la misma imagen válida (el formato se detecta por contenido).
+    fs::copy(fixture("png"), &a_png).unwrap();
+    fs::copy(fixture("png"), &a_webp).unwrap();
+    let antes = fs::read(&a_webp).unwrap();
+    let mut ajustes = Ajustes {
+        formato: "webp".into(),
+        ..Ajustes::default()
+    };
+    ajustes.salida.sufijo.clear();
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![
+        a_png.to_string_lossy().into(),
+        a_webp.to_string_lossy().into(),
+    ];
+    let resultados = trabajo::lote(&rutas, &ajustes, &AtomicBool::new(false), |_, _| {});
+    let nombre_a_png: String = a_png.to_string_lossy().into();
+    let de_a_png = resultados
+        .iter()
+        .find(|r| r.ruta == nombre_a_png)
+        .expect("a.png debe estar en los resultados");
+    assert!(!de_a_png.ok);
+    assert_eq!(
+        de_a_png.error.as_deref(),
+        Some("El destino coincide con otro archivo del lote.")
+    );
+    // El original a.webp (otra entrada del lote) queda intacto.
+    assert_eq!(fs::read(&a_webp).unwrap(), antes);
+}
+
+#[test]
+fn sobrescribir_no_escribe_dos_entradas_con_mismo_destino() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let salida = carpeta.path().join("salida");
+    fs::create_dir(&salida).unwrap();
+    let dir1 = carpeta.path().join("dir1");
+    let dir2 = carpeta.path().join("dir2");
+    fs::create_dir(&dir1).unwrap();
+    fs::create_dir(&dir2).unwrap();
+    let x1 = dir1.join("x.jpg");
+    let x2 = dir2.join("x.jpg");
+    fs::copy(fixture("jpg"), &x1).unwrap();
+    fs::copy(fixture("jpg"), &x2).unwrap();
+    let mut ajustes = Ajustes::default();
+    ajustes.salida.carpeta = Some(salida.to_string_lossy().into());
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![x1.to_string_lossy().into(), x2.to_string_lossy().into()];
+    let resultados = trabajo::lote(&rutas, &ajustes, &AtomicBool::new(false), |_, _| {});
+    // Ninguna se informa como correcta en silencio: al menos una con error de colisión.
+    assert!(
+        resultados.iter().any(|r| !r.ok
+            && r.error.as_deref() == Some("El destino coincide con otro archivo del lote."))
+    );
+    // El destino compartido no se escribe con el contenido de una sola sin avisar.
+    assert!(!salida.join("x.jpg").exists());
+}
+
+#[test]
+fn simulacion_de_lote_avisa_de_colisiones_al_sobrescribir() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let a_png = carpeta.path().join("a.png");
+    let a_webp = carpeta.path().join("a.webp");
+    fs::copy(fixture("png"), &a_png).unwrap();
+    fs::copy(fixture("png"), &a_webp).unwrap();
+    let mut ajustes = Ajustes {
+        formato: "webp".into(),
+        ..Ajustes::default()
+    };
+    ajustes.salida.sufijo.clear();
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![
+        a_png.to_string_lossy().into(),
+        a_webp.to_string_lossy().into(),
+    ];
+    let simulacion = trabajo::planificar_lote(&rutas, &ajustes);
+    // La simulación decide igual que el lote real: colisión con error en español.
+    assert!(
+        simulacion.iter().all(|r| !r.ok
+            && r.error.as_deref() == Some("El destino coincide con otro archivo del lote.")),
+        "{simulacion:?}"
+    );
+    // Nada se escribe en disco: sigue existiendo solo lo que se puso.
+    assert_eq!(fs::read_dir(carpeta.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn simulacion_de_lote_avisa_de_mismo_destino() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let salida = carpeta.path().join("salida");
+    let dir1 = carpeta.path().join("dir1");
+    let dir2 = carpeta.path().join("dir2");
+    fs::create_dir(&salida).unwrap();
+    fs::create_dir(&dir1).unwrap();
+    fs::create_dir(&dir2).unwrap();
+    let x1 = dir1.join("x.jpg");
+    let x2 = dir2.join("x.jpg");
+    fs::copy(fixture("jpg"), &x1).unwrap();
+    fs::copy(fixture("jpg"), &x2).unwrap();
+    let mut ajustes = Ajustes::default();
+    ajustes.salida.carpeta = Some(salida.to_string_lossy().into());
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![x1.to_string_lossy().into(), x2.to_string_lossy().into()];
+    let simulacion = trabajo::planificar_lote(&rutas, &ajustes);
+    assert!(
+        simulacion.iter().all(|r| !r.ok
+            && r.error.as_deref() == Some("El destino coincide con otro archivo del lote.")),
+        "{simulacion:?}"
+    );
+    // La carpeta de salida se queda vacía: la simulación no escribe nada.
+    assert_eq!(fs::read_dir(&salida).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn sobrescribir_detecta_colision_con_carpeta_de_salida_enlazada() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let a_png = carpeta.path().join("a.png");
+    let a_webp = carpeta.path().join("a.webp");
+    fs::copy(fixture("png"), &a_png).unwrap();
+    fs::copy(fixture("png"), &a_webp).unwrap();
+    let antes = fs::read(&a_webp).unwrap();
+    // Carpeta de salida que es un enlace a la misma carpeta de las entradas.
+    let enlace = carpeta.path().join("enlace");
+    std::os::unix::fs::symlink(carpeta.path(), &enlace).unwrap();
+    let mut ajustes = Ajustes {
+        formato: "webp".into(),
+        ..Ajustes::default()
+    };
+    ajustes.salida.carpeta = Some(enlace.to_string_lossy().into());
+    ajustes.salida.sufijo.clear();
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![
+        a_png.to_string_lossy().into(),
+        a_webp.to_string_lossy().into(),
+    ];
+    let resultados = trabajo::lote(&rutas, &ajustes, &AtomicBool::new(false), |_, _| {});
+    let nombre_a_png: String = a_png.to_string_lossy().into();
+    let de_a_png = resultados
+        .iter()
+        .find(|r| r.ruta == nombre_a_png)
+        .expect("a.png debe estar en los resultados");
+    assert!(!de_a_png.ok);
+    assert_eq!(
+        de_a_png.error.as_deref(),
+        Some("El destino coincide con otro archivo del lote.")
+    );
+    // El original a.webp queda intacto: no se pisó por el enlace.
+    assert_eq!(fs::read(&a_webp).unwrap(), antes);
+}
+
+#[cfg(unix)]
+#[test]
+fn sobrescribir_detecta_colision_a_traves_de_enlace_con_entrada_no_valida() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let a_png = carpeta.path().join("a.png");
+    let a_webp = carpeta.path().join("a.webp");
+    fs::copy(fixture("png"), &a_png).unwrap();
+    // a.webp existe pero no es una imagen válida: no entra al mapa de destinos,
+    // así que la única regla que puede detectarla es destino-vs-entrada.
+    fs::write(&a_webp, b"basura que no es imagen").unwrap();
+    let antes = fs::read(&a_webp).unwrap();
+    // Carpeta de salida que es un enlace a la misma carpeta de las entradas:
+    // textualmente «enlace/a.webp» no es «carpeta/a.webp».
+    let enlace = carpeta.path().join("enlace");
+    std::os::unix::fs::symlink(carpeta.path(), &enlace).unwrap();
+    let mut ajustes = Ajustes {
+        formato: "webp".into(),
+        ..Ajustes::default()
+    };
+    ajustes.salida.carpeta = Some(enlace.to_string_lossy().into());
+    ajustes.salida.sufijo.clear();
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![
+        a_png.to_string_lossy().into(),
+        a_webp.to_string_lossy().into(),
+    ];
+    let resultados = trabajo::lote(&rutas, &ajustes, &AtomicBool::new(false), |_, _| {});
+    let nombre_a_png: String = a_png.to_string_lossy().into();
+    let de_a_png = resultados
+        .iter()
+        .find(|r| r.ruta == nombre_a_png)
+        .expect("a.png debe estar en los resultados");
+    assert!(!de_a_png.ok);
+    assert_eq!(
+        de_a_png.error.as_deref(),
+        Some("El destino coincide con otro archivo del lote.")
+    );
+    // El archivo ajeno queda intacto: no se pisó a través del enlace.
+    assert_eq!(fs::read(&a_webp).unwrap(), antes);
+}
+
+#[test]
+fn pixeles_de_trabajo_es_el_mayor_entro_salida() {
+    // Una ampliación desde una entrada pequeña puede pedir una salida enorme:
+    // el presupuesto de hilos debe dimensionarse por la salida, no por la entrada.
+    let imagen = InfoImagen {
+        ruta: "muestra.png".into(),
+        nombre: "muestra.png".into(),
+        formato: "png".into(),
+        ancho: 400,
+        alto: 400,
+        peso: 1000,
+    };
+    assert_eq!(
+        trabajo::pixeles_de_trabajo(
+            &imagen,
+            &Ajustes {
+                redimension: Redimension::Ancho { valor: 3000 },
+                ..Ajustes::default()
+            }
+        ),
+        9_000_000
+    );
+    assert_eq!(
+        trabajo::pixeles_de_trabajo(&imagen, &Ajustes::default()),
+        160_000
+    );
+    // Entrada mayor que la salida: se dimensiona por la entrada.
+    let grande = InfoImagen {
+        ruta: "grande.png".into(),
+        nombre: "grande.png".into(),
+        formato: "png".into(),
+        ancho: 4000,
+        alto: 3000,
+        peso: 1000,
+    };
+    assert_eq!(
+        trabajo::pixeles_de_trabajo(
+            &grande,
+            &Ajustes {
+                redimension: Redimension::Porcentaje { valor: 50 },
+                ..Ajustes::default()
+            }
+        ),
+        12_000_000
+    );
+}
+
+#[test]
+fn hilos_para_acota_la_concurrencia_por_presupuesto() {
+    // 100 MP × 12 bytes/píxel = 1,2 GB por imagen: con 4 GiB de presupuesto
+    // solo caben 3 en paralelo, aunque haya 16 núcleos.
+    assert_eq!(trabajo::hilos_para(100_000_000, 16), 3);
+    // Imagen pequeña: caben todas las imágenes en paralelo, sin exceder los núcleos.
+    assert_eq!(trabajo::hilos_para(1_000_000, 16), 16);
+    // El presupuesto nunca da más hilos que núcleos disponibles.
+    assert_eq!(trabajo::hilos_para(100_000_000, 2), 2);
+    // Sin píxeles conocidos (lote sin imágenes válidas): un hilo, no cero.
+    assert_eq!(trabajo::hilos_para(0, 8), 8);
+    assert_eq!(trabajo::hilos_para(100_000_000, 0), 1);
+}
+
+#[test]
+fn hilos_para_satura_con_pixeles_de_u64_maximo() {
+    // Una salida de redimensión puede llegar a u32::MAX × u32::MAX; la
+    // multiplicación por BYTES_POR_PIXEL debe saturar sin desbordar ni pánico.
+    assert_eq!(trabajo::hilos_para(u64::MAX, 8), 1);
+    assert_eq!(trabajo::hilos_para(u64::MAX / 2, 16), 1);
+}
+
+#[test]
+fn normalizar_clave_respeta_o_fusiona_mayusculas() {
+    // Con distinción de mayúsculas la clave se devuelve tal cual;
+    // sin ella, se devuelve en minúsculas para que el sistema de
+    // archivos que no las distingue vea una sola clave.
+    assert_eq!(
+        trabajo::normalizar_clave("/x/Foto.WEBP", true),
+        "/x/Foto.WEBP"
+    );
+    assert_eq!(
+        trabajo::normalizar_clave("/x/Foto.WEBP", false),
+        "/x/foto.webp"
+    );
+}
+
+fn ajustes_sobrescribir() -> Ajustes {
+    let mut ajustes = Ajustes {
+        si_existe: "sobrescribir".into(),
+        ..Ajustes::default()
+    };
+    ajustes.salida.sufijo.clear();
+    ajustes
+}
+
+#[test]
+fn puede_sobrescribir_originales_sigue_la_misma_regla_que_el_contrato() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let origen = carpeta.path().join("origen");
+    fs::create_dir(&origen).unwrap();
+    let entrada = origen.join("foto.png");
+    fs::copy(fixture("png"), &entrada).unwrap();
+    let ruta_entrada: String = entrada.to_string_lossy().into();
+    let mut ajustes = ajustes_sobrescribir();
+    // (a) salida en una carpeta distinta → false
+    let otra = carpeta.path().join("otra");
+    fs::create_dir(&otra).unwrap();
+    ajustes.salida.carpeta = Some(otra.to_string_lossy().into());
+    assert!(
+        !trabajo::puede_sobrescribir_originales(std::slice::from_ref(&ruta_entrada), &ajustes),
+        "carpeta distinta no debe poder sobrescribir"
+    );
+    // (d) si_existe «renombrar» → false
+    let mut renombrar = ajustes.clone();
+    renombrar.si_existe = "renombrar".into();
+    assert!(!trabajo::puede_sobrescribir_originales(
+        std::slice::from_ref(&ruta_entrada),
+        &renombrar
+    ));
+    // (c) sufijo «_min» → false
+    let mut con_sufijo = ajustes.clone();
+    con_sufijo.salida.sufijo = "_min".into();
+    assert!(!trabajo::puede_sobrescribir_originales(
+        std::slice::from_ref(&ruta_entrada),
+        &con_sufijo
+    ));
+    // (e) sin carpeta de salida (None o vacía) → true
+    ajustes.salida.carpeta = None;
+    assert!(trabajo::puede_sobrescribir_originales(
+        std::slice::from_ref(&ruta_entrada),
+        &ajustes
+    ));
+    ajustes.salida.carpeta = Some(String::new());
+    assert!(trabajo::puede_sobrescribir_originales(
+        std::slice::from_ref(&ruta_entrada),
+        &ajustes
+    ));
+    // (f) rutas vacías con carpeta de salida → true (en la duda, sí)
+    ajustes.salida.carpeta = Some(origen.to_string_lossy().into());
+    assert!(trabajo::puede_sobrescribir_originales(&[], &ajustes));
+    // Salida en la carpeta de las entradas (sin enlaces) → true
+    assert!(trabajo::puede_sobrescribir_originales(
+        std::slice::from_ref(&ruta_entrada),
+        &ajustes
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn puede_sobrescribir_originales_resuelve_enlaces_simbolicos() {
+    // La carpeta de salida es un enlace a la carpeta donde está la entrada:
+    // el JS lo compara como texto y no lo ve; el motor resuelve y sí lo ve.
+    let carpeta = tempfile::tempdir().unwrap();
+    let origen = carpeta.path().join("origen");
+    fs::create_dir(&origen).unwrap();
+    let entrada = origen.join("foto.png");
+    fs::copy(fixture("png"), &entrada).unwrap();
+    let ruta_entrada: String = entrada.to_string_lossy().into();
+    let enlace = carpeta.path().join("enlace");
+    std::os::unix::fs::symlink(&origen, &enlace).unwrap();
+    let mut ajustes = ajustes_sobrescribir();
+    ajustes.salida.carpeta = Some(enlace.to_string_lossy().into());
+    assert!(
+        trabajo::puede_sobrescribir_originales(&[ruta_entrada], &ajustes),
+        "el enlace a la carpeta de los originales debe detectarse"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn puede_sobrescribir_originales_distingue_mayusculas_de_carpetas() {
+    // En Linux «Origen» y «origen» son dos carpetas distintas: la salida en
+    // «origen» NO puede sobrescribir los originales de «Origen».
+    let carpeta = tempfile::tempdir().unwrap();
+    let origen_mayuscula = carpeta.path().join("Origen");
+    let origen_minuscula = carpeta.path().join("origen");
+    fs::create_dir(&origen_mayuscula).unwrap();
+    fs::create_dir(&origen_minuscula).unwrap();
+    let entrada = origen_mayuscula.join("foto.png");
+    fs::copy(fixture("png"), &entrada).unwrap();
+    let mut ajustes = ajustes_sobrescribir();
+    ajustes.salida.carpeta = Some(origen_minuscula.to_string_lossy().into());
+    assert!(
+        !trabajo::puede_sobrescribir_originales(&[entrada.to_string_lossy().into()], &ajustes),
+        "carpetas que solo difieren en mayúsculas no deben confundirse en Linux"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn no_colisionan_nombres_que_solo_difieren_en_mayusculas() {
+    // En Linux son dos archivos distintos: un lote con «sobrescribir»
+    // formato original y sufijo vacío debe procesar ambos sin colisión.
+    let carpeta = tempfile::tempdir().unwrap();
+    let mayuscula = carpeta.path().join("Foto.png");
+    let minuscula = carpeta.path().join("foto.png");
+    fs::copy(fixture("png"), &mayuscula).unwrap();
+    fs::copy(fixture("png"), &minuscula).unwrap();
+    let mut ajustes = Ajustes::default();
+    ajustes.salida.sufijo.clear();
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![
+        mayuscula.to_string_lossy().into(),
+        minuscula.to_string_lossy().into(),
+    ];
+    let resultados = trabajo::lote(&rutas, &ajustes, &AtomicBool::new(false), |_, _| {});
+    assert!(resultados.iter().all(|r| r.ok), "{resultados:?}");
+    assert!(resultados.iter().all(|r| r.error.is_none()));
+}
+
+#[test]
+fn comprobar_lectura_valida_lo_leido_contra_la_info() {
+    // La lectura debe coincidir con la información previa: mismo formato y dimensiones.
+    let (_carpeta, ruta) = preparar("png");
+    let imagen = trabajo::info(&ruta).unwrap();
+    let bytes = fs::read(&ruta).unwrap();
+    assert!(trabajo::comprobar_lectura(&imagen, &bytes).is_ok());
+    // Formato distinto (JPEG informado, bytes de un PNG): el archivo cambió.
+    let jpeg = trabajo::info(fixture("jpg").to_str().unwrap()).unwrap();
+    let png_bytes = fs::read(fixture("png")).unwrap();
+    let err = trabajo::comprobar_lectura(&jpeg, &png_bytes).unwrap_err();
+    assert_eq!(err, "El archivo cambió mientras se procesaba.");
+    // Sin bytes: también es una diferencia con lo informado.
+    let err = trabajo::comprobar_lectura(&imagen, &[]).unwrap_err();
+    assert_eq!(err, "El archivo cambió mientras se procesaba.");
 }
 
 fn rechazar_archivo_no_normal(ruta: PathBuf) {

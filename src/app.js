@@ -299,7 +299,6 @@ function bloquear(on) {
 
 // ───── Confirmación de sobrescritura (<dialog> modal, mismo patrón que la vista previa) ─────
 const confirmar = $('confirmar');
-let sobrescribirConfirmado = false; // solo esta sesión: nunca se guarda en ajustes
 function confirmarSobrescritura() {
   return new Promise((resolver) => {
     confirmar.returnValue = ''; // Escape no lo cambia: sin esto quedaría el valor de la vez anterior
@@ -326,9 +325,10 @@ $('comprimir').addEventListener('click', async () => {
   const errores = erroresDeAjustes(ajustes);
   if (errores.length) { mostrarError(errores.map((x) => x.mensaje).join(' ')); marcarInvalidos(errores); return; }
   ocultarError();
-  if (!sobrescribirConfirmado && puedeSobrescribirOriginales(ajustes, estado.archivos.map((f) => f.ruta))) {
+  const rutas = estado.archivos.map((f) => f.ruta);
+  // El motor resuelve enlaces simbólicos que la regla de texto no ve; si el comando falla, en la duda se avisa (true).
+  if (puedeSobrescribirOriginales(ajustes, rutas) || (ajustes.si_existe === 'sobrescribir' && (await api.puedeSobrescribirOriginales(rutas, ajustes).catch(() => true)))) {
     if (!(await confirmarSobrescritura())) return;
-    sobrescribirConfirmado = true;
   }
   const lote = estado.archivos;
   lote.forEach((f) => { f.resultado = null; f.enCurso = false; });

@@ -70,6 +70,20 @@ fn linea(texto: impl std::fmt::Display) -> Result<(), (u8, String)> {
         .map_err(|e| (1, format!("No se pudo escribir la salida: {e}")))
 }
 
+/// Sustituye los caracteres de control por su secuencia `\uXXXX`, para que un
+/// nombre de archivo con ESC o saltos de línea no manipule la terminal.
+fn escapar(texto: &str) -> String {
+    let mut escapado = String::with_capacity(texto.len());
+    for caracter in texto.chars() {
+        if caracter.is_control() {
+            escapado.push_str(&format!("\\u{{{:04x}}}", u32::from(caracter)));
+        } else {
+            escapado.push(caracter);
+        }
+    }
+    escapado
+}
+
 fn expandir(rutas: Vec<String>, recursivo: bool) -> Vec<String> {
     fn visitar(
         ruta: &Path,
@@ -106,7 +120,9 @@ fn expandir(rutas: Vec<String>, recursivo: bool) -> Vec<String> {
                 if recursivo && !entrada.is_symlink() {
                     visitar(&entrada, true, vistos, archivos);
                 }
-            } else {
+            } else if !entrada.is_symlink() {
+                // Enlaces a archivos: se ignoran al recorrer (pueden apuntar fuera de la
+                // carpeta elegida); si el usuario nombra la ruta, entra por !ruta.is_dir().
                 archivos.push(entrada.to_string_lossy().into());
             }
         }
@@ -140,7 +156,11 @@ fn ejecutar(comando: Option<Comando>) -> Result<u8, (u8, String)> {
                     } else {
                         linea(format!(
                             "{}: {} · {}×{} · {} bytes",
-                            imagen.ruta, imagen.formato, imagen.ancho, imagen.alto, imagen.peso
+                            escapar(&imagen.ruta),
+                            imagen.formato,
+                            imagen.ancho,
+                            imagen.alto,
+                            imagen.peso
                         ))?;
                     }
                 }
@@ -185,12 +205,12 @@ fn mostrar(resultado: &ResultadoArchivo, json: bool) -> Result<(), (u8, String)>
     };
     linea(format!(
         "{estado}: {} → {}{}",
-        resultado.ruta,
-        resultado.salida,
+        escapar(&resultado.ruta),
+        escapar(&resultado.salida),
         resultado
             .error
             .as_ref()
-            .map(|e| format!(" ({e})"))
+            .map(|e| format!(" ({})", escapar(e)))
             .unwrap_or_default()
     ))
 }

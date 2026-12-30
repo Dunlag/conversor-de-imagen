@@ -4,9 +4,9 @@ use caesium::{SupportedFileTypes, parameters::CSParameters};
 use image::{ImageFormat, ImageReader};
 use rayon::prelude::*;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
-    io::{Cursor, Write},
+    io::{Cursor, Read, Write},
     path::Path,
     sync::{
         Mutex,
@@ -29,6 +29,37 @@ fn resolver_error(resultado: &mut ResultadoArchivo, error: String) {
 }
 
 pub const LIMITE_PIXELES: u64 = 100_000_000;
+/// Tope de tamaño de archivo en bytes: evita cargar relleno enorme en memoria.
+pub const LIMITE_BYTES: u64 = 512 * 1024 * 1024;
+/// Presupuesto de memoria del lote (estimación sin medir): cuántos bytes
+/// puede estar usando el motor procesando imágenes en paralelo.
+pub const PRESUPUESTO_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Bytes que ocupa una imagen decodificada y su copia de salida por píxel
+/// (RGBA + copia): estimación sin medir.
+pub const BYTES_POR_PIXEL: u64 = 12;
+
+/// Píxeles que ocupa una imagen en el lote: el mayor entre los de la entrada
+/// y los de la salida calculada con `parametros`. Una ampliación desde una
+/// entrada pequeña puede pedir una salida enorme, y el presupuesto de hilos
+/// debe dimensionarse por lo que se va a procesar, no solo por lo que entra.
+pub fn pixeles_de_trabajo(imagen: &InfoImagen, ajustes: &Ajustes) -> u64 {
+    let entrada = u64::from(imagen.ancho) * u64::from(imagen.alto);
+    let p = parametros(ajustes, imagen);
+    let salida = u64::from(p.width) * u64::from(p.height);
+    entrada.max(salida)
+}
+
+/// Hilos que caben en el presupuesto para imágenes de hasta `max_pixeles`:
+/// el presupuesto repartido entre los bytes de la imagen más grande, acotado
+/// entre 1 y los núcleos disponibles (sin núcleos, 1).
+pub fn hilos_para(max_pixeles: u64, nucleos: usize) -> usize {
+    let por_imagen = max_pixeles.max(1).saturating_mul(BYTES_POR_PIXEL);
+    let caben = (PRESUPUESTO_BYTES / por_imagen) as usize;
+    if nucleos == 0 {
+        return 1;
+    }
+    caben.clamp(1, nucleos)
+}
 
 fn error_io(e: impl std::fmt::Display) -> String {
     format!("No se pudo acceder al archivo: {e}")
@@ -45,10 +76,37 @@ fn nombre_formato(formato: ImageFormat) -> Result<&'static str, String> {
     }
 }
 
+/// Valida sobre los bytes ya leídos que el archivo no cambió desde la
+/// comprobación previa: mismo formato y mismas dimensiones que la
+/// `InfoImagen` informada, y dentro del tope de bytes. Cualquier diferencia
+/// o error de lectura indica que el archivo se modificó entre las dos lecturas.
+pub fn comprobar_lectura(imagen: &InfoImagen, bytes: &[u8]) -> Result<(), String> {
+    let error = || -> String { "El archivo cambió mientras se procesaba.".into() };
+    if bytes.is_empty() || bytes.len() as u64 > LIMITE_BYTES {
+        return Err(error());
+    }
+    let lector = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| error())?;
+    let formato = nombre_formato(lector.format().ok_or_else(error)?).map_err(|_| error())?;
+    if formato != imagen.formato {
+        return Err(error());
+    }
+    let (ancho, alto) = lector.into_dimensions().map_err(|_| error())?;
+    if ancho != imagen.ancho || alto != imagen.alto {
+        return Err(error());
+    }
+    Ok(())
+}
+
 pub fn info(ruta: &str) -> Result<InfoImagen, String> {
     let metadata = fs::metadata(ruta).map_err(error_io)?;
     if !metadata.is_file() {
         return Err("La ruta no es un archivo normal.".into());
+    }
+    // El tope de bytes evita cargar un archivo con relleno enorme antes de decodificar.
+    if metadata.len() > LIMITE_BYTES {
+        return Err("El archivo es demasiado grande (máx. 512 MB).".into());
     }
     let lector = ImageReader::open(ruta)
         .map_err(error_io)?
@@ -231,11 +289,22 @@ pub fn planificar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
 
 /// Reserva los nombres previstos para que las colisiones del lote también se simulen.
 pub fn planificar_lote(rutas: &[String], ajustes: &Ajustes) -> Vec<ResultadoArchivo> {
+    // Al sobrescribir, la simulación decide igual que el lote real: las entradas
+    // que colisionan se informan con error y sin escribir nada.
+    let colision = if ajustes.si_existe == "sobrescribir" {
+        colisiones_sobrescritura(rutas, ajustes)
+    } else {
+        HashSet::new()
+    };
     let mut reservados = HashSet::new();
     rutas
         .iter()
         .map(|ruta| {
-            let resultado = planificar_con_reservas(ruta, ajustes, &reservados);
+            let resultado = if colision.contains(ruta.as_str()) {
+                resultado_colision(ruta)
+            } else {
+                planificar_con_reservas(ruta, ajustes, &reservados)
+            };
             if resultado.ok {
                 reservados.insert(std::path::PathBuf::from(&resultado.salida));
             }
@@ -326,7 +395,24 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
         let permisos = fs::metadata(original).map_err(error_io)?.permissions();
         let mut temporal = NamedTempFile::new_in(carpeta).map_err(error_io)?;
         let mut p = parametros(ajustes, &imagen);
-        let mut fuente = fs::read(ruta).map_err(error_io)?;
+        // El límite también aplica a la salida: una redimensión puede pedir
+        // miles de millones de píxeles desde una imagen pequeña dentro del límite.
+        if u64::from(p.width) * u64::from(p.height) > LIMITE_PIXELES {
+            return Err(
+                "La imagen de salida sería demasiado grande (máx. 100 megapíxeles).".into(),
+            );
+        }
+        // Lectura con tope y validación inmediata: el archivo se abre una vez
+        // y se comprueba sobre lo leído, para que no se pueda cambiar entre
+        // la comprobación previa y el procesado.
+        let mut fuente = {
+            let archivo = fs::File::open(ruta).map_err(error_io)?;
+            let mut limitador = archivo.take(LIMITE_BYTES + 1);
+            let mut buffer = Vec::new();
+            limitador.read_to_end(&mut buffer).map_err(error_io)?;
+            buffer
+        };
+        comprobar_lectura(&imagen, &fuente)?;
         let convertido = if formato != &imagen.formato {
             Some(
                 caesium::convert_in_memory(std::mem::take(&mut fuente), &p, tipo(formato))
@@ -424,6 +510,142 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
     resultado
 }
 
+/// Ejecuta el procesado de un archivo sin caer si una biblioteca entra en
+/// pánico: el pánico se convierte en un resultado con error en español.
+pub fn sin_caer(
+    ruta: &str,
+    f: impl FnOnce() -> ResultadoArchivo + std::panic::UnwindSafe,
+) -> ResultadoArchivo {
+    match std::panic::catch_unwind(f) {
+        Ok(resultado) => resultado,
+        Err(_) => ResultadoArchivo {
+            ruta: ruta.into(),
+            salida: String::new(),
+            ok: false,
+            ya_optimizado: false,
+            omitido: false,
+            peso_antes: fs::metadata(ruta).map_or(0, |m| m.len()),
+            peso_despues: 0,
+            error: Some("El archivo hizo fallar el procesado interno.".into()),
+        },
+    }
+}
+
+/// Normaliza una clave canónica para sistemas de archivos que no distinguen
+/// mayúsculas: con `distingue_mayusculas` se devuelve tal cual, y sin él,
+/// en minúsculas.
+pub fn normalizar_clave(clave: &str, distingue_mayusculas: bool) -> String {
+    if distingue_mayusculas {
+        clave.to_string()
+    } else {
+        clave.to_lowercase()
+    }
+}
+
+/// Clave canónica de una ruta: la carpeta resuelta (sin enlaces simbólicos)
+/// más el nombre del archivo. Dos rutas que apuntan al mismo archivo real
+/// comparten clave aunque su texto difiera; si la carpeta no se puede
+/// resolver, se usa la ruta tal cual.
+fn clave_canonica(ruta: &str) -> String {
+    let p = Path::new(ruta);
+    let carpeta = p
+        .parent()
+        .filter(|c| !c.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let nombre = p.file_name().unwrap_or_default();
+    let resuelta = fs::canonicalize(carpeta).unwrap_or_else(|_| carpeta.to_path_buf());
+    // En Windows y macOS el sistema de archivos no distingue mayúsculas por defecto.
+    let clave = resuelta.join(nombre).to_string_lossy().into_owned();
+    normalizar_clave(&clave, !cfg!(any(windows, target_os = "macos")))
+}
+
+/// ¿Esta configuración puede sobrescribir los originales de `rutas`? Misma
+/// regla que el JS (`src/nucleo/sobrescritura.js`) pero resolviendo los enlaces
+/// simbólicos con `fs::canonicalize` (si falla, la ruta tal cual): así se detecta
+/// una carpeta de salida enlazada a la carpeta de los originales, que el JS no ve
+/// al comparar como texto.
+pub fn puede_sobrescribir_originales(rutas: &[String], ajustes: &Ajustes) -> bool {
+    if ajustes.si_existe != "sobrescribir" {
+        return false;
+    }
+    if !ajustes.salida.sufijo.is_empty() {
+        return false;
+    }
+    // Sin carpeta de salida se escribe junto al original: se puede sobrescribir.
+    let carpeta = ajustes
+        .salida
+        .carpeta
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
+    let Some(carpeta) = carpeta else {
+        return true;
+    };
+    // En la duda (no hay archivos), sí: la interfaz debe avisar.
+    if rutas.is_empty() {
+        return true;
+    }
+    // En Windows y macOS el sistema de archivos no distingue mayúsculas por defecto.
+    let distingue_mayusculas = !cfg!(any(windows, target_os = "macos"));
+    let canonica = |ruta: &str| {
+        let p = Path::new(ruta);
+        let resuelta = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        normalizar_clave(&resuelta.to_string_lossy(), distingue_mayusculas)
+    };
+    let destino = canonica(carpeta);
+    rutas.iter().any(|ruta| {
+        let p = Path::new(ruta);
+        let folder = p
+            .parent()
+            .filter(|c| !c.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        canonica(&folder.to_string_lossy()) == destino
+    })
+}
+
+/// Rutas del lote cuyo destino se solapa con otra entrada cuando se sobrescribe:
+/// dos entradas comparten destino, o el destino de una es la ruta de otra.
+/// Solo se mira con `si_existe == "sobrescribir"`; las entradas que no son
+/// imágenes válidas se dejan para el procesado normal (que las rechazará).
+fn colisiones_sobrescritura(rutas: &[String], ajustes: &Ajustes) -> HashSet<String> {
+    let entradas: HashSet<String> = rutas.iter().map(|r| clave_canonica(r)).collect();
+    let mut mapa: HashMap<String, Vec<String>> = HashMap::new();
+    for ruta in rutas {
+        if let Ok(imagen) = info(ruta) {
+            let destino = destino(ruta, ajustes, &imagen).ruta(0);
+            mapa.entry(clave_canonica(&destino.to_string_lossy()))
+                .or_default()
+                .push(ruta.clone());
+        }
+    }
+    let mut marcadas = HashSet::new();
+    for (destino, origen) in mapa {
+        let propia = clave_canonica(&origen[0]);
+        let compartida = origen.len() > 1
+            // El destino coincide con la entrada de otra ruta del lote (no consigo misma).
+            || (origen.len() == 1 && destino != propia && entradas.contains(&destino));
+        if compartida {
+            for r in origen {
+                marcadas.insert(r);
+            }
+        }
+    }
+    marcadas
+}
+
+fn resultado_colision(ruta: &str) -> ResultadoArchivo {
+    ResultadoArchivo {
+        ruta: ruta.into(),
+        salida: String::new(),
+        ok: false,
+        ya_optimizado: false,
+        omitido: false,
+        peso_antes: fs::metadata(ruta).map_or(0, |m| m.len()),
+        peso_despues: 0,
+        error: Some("El destino coincide con otro archivo del lote.".into()),
+    }
+}
+
 pub fn lote(
     rutas: &[String],
     ajustes: &Ajustes,
@@ -431,18 +653,51 @@ pub fn lote(
     progreso: impl Fn(usize, &ResultadoArchivo) + Sync,
 ) -> Vec<ResultadoArchivo> {
     let hechos = Mutex::new(0);
-    rutas
-        .par_iter()
-        .filter_map(|ruta| {
-            if cancelado.load(Ordering::SeqCst) {
-                return None;
-            }
-            let resultado = procesar_archivo(ruta, ajustes);
-            // Serializar el contador junto al envío mantiene el progreso monótono.
-            let mut hechos = hechos.lock().unwrap_or_else(|e| e.into_inner());
-            *hechos += 1;
-            progreso(*hechos, &resultado);
-            Some(resultado)
-        })
-        .collect()
+    // Al sobrescribir, dos entradas que escriben el mismo destino se marcan
+    // antes de procesar: nadie pisa a nadie sin avisar.
+    let colision = if ajustes.si_existe == "sobrescribir" {
+        colisiones_sobrescritura(rutas, ajustes)
+    } else {
+        HashSet::new()
+    };
+    // El pool se limita al presupuesto: una imagen de 100 MP decodificada ocupa
+    // varios GB; con los núcleos todos en paralelo pueden agotar la memoria.
+    // Se dimensiona por la salida prevista, no solo por la entrada: una ampliación
+    // desde una entrada pequeña puede pedir una salida enorme.
+    let max_pixeles = rutas
+        .iter()
+        .filter_map(|r| info(r).ok())
+        .map(|i| pixeles_de_trabajo(&i, ajustes))
+        .max()
+        .unwrap_or(0);
+    let hilos = hilos_para(max_pixeles, rayon::current_num_threads());
+    let procesar = || {
+        rutas
+            .par_iter()
+            .filter_map(|ruta| {
+                if cancelado.load(Ordering::SeqCst) {
+                    return None;
+                }
+                let resultado = if colision.contains(ruta.as_str()) {
+                    resultado_colision(ruta)
+                } else {
+                    // Un pánico en una biblioteca no debe cancelar el resto del lote.
+                    sin_caer(
+                        ruta,
+                        std::panic::AssertUnwindSafe(|| procesar_archivo(ruta, ajustes)),
+                    )
+                };
+                // Serializar el contador junto al envío mantiene el progreso monótono.
+                let mut hechos = hechos.lock().unwrap_or_else(|e| e.into_inner());
+                *hechos += 1;
+                progreso(*hechos, &resultado);
+                Some(resultado)
+            })
+            .collect()
+    };
+    match rayon::ThreadPoolBuilder::new().num_threads(hilos).build() {
+        Ok(pool) => pool.install(procesar),
+        // Si el pool no se puede construir, el pool global como antes.
+        Err(_) => procesar(),
+    }
 }
