@@ -6,7 +6,7 @@ use rayon::prelude::*;
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::{Cursor, Write},
+    io::{Cursor, Read, Write},
     path::Path,
     sync::{
         Mutex,
@@ -63,6 +63,29 @@ fn nombre_formato(formato: ImageFormat) -> Result<&'static str, String> {
         ImageFormat::Tiff => Ok("tiff"),
         _ => Err("El formato de imagen no está soportado.".into()),
     }
+}
+
+/// Valida sobre los bytes ya leídos que el archivo no cambió desde la
+/// comprobación previa: mismo formato y mismas dimensiones que la
+/// `InfoImagen` informada, y dentro del tope de bytes. Cualquier diferencia
+/// o error de lectura indica que el archivo se modificó entre las dos lecturas.
+pub fn comprobar_lectura(imagen: &InfoImagen, bytes: &[u8]) -> Result<(), String> {
+    let error = || -> String { "El archivo cambió mientras se procesaba.".into() };
+    if bytes.is_empty() || bytes.len() as u64 > LIMITE_BYTES {
+        return Err(error());
+    }
+    let lector = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| error())?;
+    let formato = nombre_formato(lector.format().ok_or_else(error)?).map_err(|_| error())?;
+    if formato != imagen.formato {
+        return Err(error());
+    }
+    let (ancho, alto) = lector.into_dimensions().map_err(|_| error())?;
+    if ancho != imagen.ancho || alto != imagen.alto {
+        return Err(error());
+    }
+    Ok(())
 }
 
 pub fn info(ruta: &str) -> Result<InfoImagen, String> {
@@ -366,7 +389,17 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
         if u64::from(p.width) * u64::from(p.height) > LIMITE_PIXELES {
             return Err("La imagen de salida sería demasiado grande (máx. 100 megapíxeles).".into());
         }
-        let mut fuente = fs::read(ruta).map_err(error_io)?;
+        // Lectura con tope y validación inmediata: el archivo se abre una vez
+        // y se comprueba sobre lo leído, para que no se pueda cambiar entre
+        // la comprobación previa y el procesado.
+        let mut fuente = {
+            let archivo = fs::File::open(ruta).map_err(error_io)?;
+            let mut limitador = archivo.take(LIMITE_BYTES + 1);
+            let mut buffer = Vec::new();
+            limitador.read_to_end(&mut buffer).map_err(error_io)?;
+            buffer
+        };
+        comprobar_lectura(&imagen, &fuente)?;
         let convertido = if formato != &imagen.formato {
             Some(
                 caesium::convert_in_memory(std::mem::take(&mut fuente), &p, tipo(formato))

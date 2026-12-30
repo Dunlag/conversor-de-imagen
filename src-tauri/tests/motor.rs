@@ -814,6 +814,23 @@ fn hilos_para_acota_la_concurrencia_por_presupuesto() {
     assert_eq!(trabajo::hilos_para(100_000_000, 0), 1);
 }
 
+#[test]
+fn comprobar_lectura_valida_lo_leido_contra_la_info() {
+    // La lectura debe coincidir con la información previa: mismo formato y dimensiones.
+    let (_carpeta, ruta) = preparar("png");
+    let imagen = trabajo::info(&ruta).unwrap();
+    let bytes = fs::read(&ruta).unwrap();
+    assert!(trabajo::comprobar_lectura(&imagen, &bytes).is_ok());
+    // Formato distinto (JPEG informado, bytes de un PNG): el archivo cambió.
+    let jpeg = trabajo::info(fixture("jpg").to_str().unwrap()).unwrap();
+    let png_bytes = fs::read(fixture("png")).unwrap();
+    let err = trabajo::comprobar_lectura(&jpeg, &png_bytes).unwrap_err();
+    assert_eq!(err, "El archivo cambió mientras se procesaba.");
+    // Sin bytes: también es una diferencia con lo informado.
+    let err = trabajo::comprobar_lectura(&imagen, &[]).unwrap_err();
+    assert_eq!(err, "El archivo cambió mientras se procesaba.");
+}
+
 fn rechazar_archivo_no_normal(ruta: PathBuf) {
     con_timeout(move || {
         let ruta = ruta.to_str().unwrap();
