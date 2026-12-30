@@ -575,7 +575,7 @@ fn rechaza_redimension_que_pida_mas_de_cien_megapixeles_de_salida() {
     fs::write(&ruta, png_solo_cabecera(1, 100_000)).unwrap();
     con_timeout(move || {
         let resultado = trabajo::procesar_archivo(
-            &ruta.to_str().unwrap(),
+            ruta.to_str().unwrap(),
             &Ajustes {
                 redimension: Redimension::Ancho { valor: 1280 },
                 ..Ajustes::default()
@@ -622,8 +622,10 @@ fn sobrescribir_no_pisa_otra_entrada_del_lote() {
     fs::copy(fixture("png"), &a_png).unwrap();
     fs::copy(fixture("png"), &a_webp).unwrap();
     let antes = fs::read(&a_webp).unwrap();
-    let mut ajustes = Ajustes::default();
-    ajustes.formato = "webp".into();
+    let mut ajustes = Ajustes {
+        formato: "webp".into(),
+        ..Ajustes::default()
+    };
     ajustes.salida.sufijo.clear();
     ajustes.si_existe = "sobrescribir".into();
     let rutas = vec![
@@ -679,8 +681,10 @@ fn simulacion_de_lote_avisa_de_colisiones_al_sobrescribir() {
     let a_webp = carpeta.path().join("a.webp");
     fs::copy(fixture("png"), &a_png).unwrap();
     fs::copy(fixture("png"), &a_webp).unwrap();
-    let mut ajustes = Ajustes::default();
-    ajustes.formato = "webp".into();
+    let mut ajustes = Ajustes {
+        formato: "webp".into(),
+        ..Ajustes::default()
+    };
     ajustes.salida.sufijo.clear();
     ajustes.si_existe = "sobrescribir".into();
     let rutas = vec![
@@ -737,8 +741,10 @@ fn sobrescribir_detecta_colision_con_carpeta_de_salida_enlazada() {
     // Carpeta de salida que es un enlace a la misma carpeta de las entradas.
     let enlace = carpeta.path().join("enlace");
     std::os::unix::fs::symlink(carpeta.path(), &enlace).unwrap();
-    let mut ajustes = Ajustes::default();
-    ajustes.formato = "webp".into();
+    let mut ajustes = Ajustes {
+        formato: "webp".into(),
+        ..Ajustes::default()
+    };
     ajustes.salida.carpeta = Some(enlace.to_string_lossy().into());
     ajustes.salida.sufijo.clear();
     ajustes.si_existe = "sobrescribir".into();
@@ -776,8 +782,10 @@ fn sobrescribir_detecta_colision_a_traves_de_enlace_con_entrada_no_valida() {
     // textualmente «enlace/a.webp» no es «carpeta/a.webp».
     let enlace = carpeta.path().join("enlace");
     std::os::unix::fs::symlink(carpeta.path(), &enlace).unwrap();
-    let mut ajustes = Ajustes::default();
-    ajustes.formato = "webp".into();
+    let mut ajustes = Ajustes {
+        formato: "webp".into(),
+        ..Ajustes::default()
+    };
     ajustes.salida.carpeta = Some(enlace.to_string_lossy().into());
     ajustes.salida.sufijo.clear();
     ajustes.si_existe = "sobrescribir".into();
@@ -885,8 +893,10 @@ fn normalizar_clave_respeta_o_fusiona_mayusculas() {
 }
 
 fn ajustes_sobrescribir() -> Ajustes {
-    let mut ajustes = Ajustes::default();
-    ajustes.si_existe = "sobrescribir".into();
+    let mut ajustes = Ajustes {
+        si_existe: "sobrescribir".into(),
+        ..Ajustes::default()
+    };
     ajustes.salida.sufijo.clear();
     ajustes
 }
@@ -905,32 +915,32 @@ fn puede_sobrescribir_originales_sigue_la_misma_regla_que_el_contrato() {
     fs::create_dir(&otra).unwrap();
     ajustes.salida.carpeta = Some(otra.to_string_lossy().into());
     assert!(
-        !trabajo::puede_sobrescribir_originales(&[ruta_entrada.clone()], &ajustes),
+        !trabajo::puede_sobrescribir_originales(std::slice::from_ref(&ruta_entrada), &ajustes),
         "carpeta distinta no debe poder sobrescribir"
     );
     // (d) si_existe «renombrar» → false
     let mut renombrar = ajustes.clone();
     renombrar.si_existe = "renombrar".into();
     assert!(!trabajo::puede_sobrescribir_originales(
-        &[ruta_entrada.clone()],
+        std::slice::from_ref(&ruta_entrada),
         &renombrar
     ));
     // (c) sufijo «_min» → false
     let mut con_sufijo = ajustes.clone();
     con_sufijo.salida.sufijo = "_min".into();
     assert!(!trabajo::puede_sobrescribir_originales(
-        &[ruta_entrada.clone()],
+        std::slice::from_ref(&ruta_entrada),
         &con_sufijo
     ));
     // (e) sin carpeta de salida (None o vacía) → true
     ajustes.salida.carpeta = None;
     assert!(trabajo::puede_sobrescribir_originales(
-        &[ruta_entrada.clone()],
+        std::slice::from_ref(&ruta_entrada),
         &ajustes
     ));
     ajustes.salida.carpeta = Some(String::new());
     assert!(trabajo::puede_sobrescribir_originales(
-        &[ruta_entrada.clone()],
+        std::slice::from_ref(&ruta_entrada),
         &ajustes
     ));
     // (f) rutas vacías con carpeta de salida → true (en la duda, sí)
@@ -938,7 +948,7 @@ fn puede_sobrescribir_originales_sigue_la_misma_regla_que_el_contrato() {
     assert!(trabajo::puede_sobrescribir_originales(&[], &ajustes));
     // Salida en la carpeta de las entradas (sin enlaces) → true
     assert!(trabajo::puede_sobrescribir_originales(
-        &[ruta_entrada.clone()],
+        std::slice::from_ref(&ruta_entrada),
         &ajustes
     ));
 }
