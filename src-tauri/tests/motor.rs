@@ -862,6 +862,14 @@ fn hilos_para_acota_la_concurrencia_por_presupuesto() {
 }
 
 #[test]
+fn hilos_para_satura_con_pixeles_de_u64_maximo() {
+    // Una salida de redimensión puede llegar a u32::MAX × u32::MAX; la
+    // multiplicación por BYTES_POR_PIXEL debe saturar sin desbordar ni pánico.
+    assert_eq!(trabajo::hilos_para(u64::MAX, 8), 1);
+    assert_eq!(trabajo::hilos_para(u64::MAX / 2, 16), 1);
+}
+
+#[test]
 fn comprobar_lectura_valida_lo_leido_contra_la_info() {
     // La lectura debe coincidir con la información previa: mismo formato y dimensiones.
     let (_carpeta, ruta) = preparar("png");

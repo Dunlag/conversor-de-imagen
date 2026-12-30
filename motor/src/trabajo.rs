@@ -53,7 +53,7 @@ pub fn pixeles_de_trabajo(imagen: &InfoImagen, ajustes: &Ajustes) -> u64 {
 /// el presupuesto repartido entre los bytes de la imagen más grande, acotado
 /// entre 1 y los núcleos disponibles (sin núcleos, 1).
 pub fn hilos_para(max_pixeles: u64, nucleos: usize) -> usize {
-    let por_imagen = max_pixeles.max(1) * BYTES_POR_PIXEL;
+    let por_imagen = max_pixeles.max(1).saturating_mul(BYTES_POR_PIXEL);
     let caben = (PRESUPUESTO_BYTES / por_imagen) as usize;
     if nucleos == 0 {
         return 1;
