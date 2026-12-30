@@ -325,7 +325,9 @@ $('comprimir').addEventListener('click', async () => {
   const errores = erroresDeAjustes(ajustes);
   if (errores.length) { mostrarError(errores.map((x) => x.mensaje).join(' ')); marcarInvalidos(errores); return; }
   ocultarError();
-  if (puedeSobrescribirOriginales(ajustes, estado.archivos.map((f) => f.ruta))) {
+  const rutas = estado.archivos.map((f) => f.ruta);
+  // El motor resuelve enlaces simbólicos que la regla de texto no ve; si el comando falla, en la duda se avisa (true).
+  if (puedeSobrescribirOriginales(ajustes, rutas) || (ajustes.si_existe === 'sobrescribir' && (await api.puedeSobrescribirOriginales(rutas, ajustes).catch(() => true)))) {
     if (!(await confirmarSobrescritura())) return;
   }
   const lote = estado.archivos;

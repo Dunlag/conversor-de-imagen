@@ -10,6 +10,7 @@ const real = {
   guardarAjustes: (ajustes) => T.core.invoke('guardar_ajustes', { ajustes }),
   leerTemaOmarchy: () => T.core.invoke('leer_tema_omarchy'),
   miniatura: (ruta, lado) => T.core.invoke('miniatura', { ruta, lado }),
+  puedeSobrescribirOriginales: (rutas, ajustes) => T.core.invoke('puede_sobrescribir_originales', { rutas, ajustes }),
   // Devuelve la función para desuscribirse.
   alProgreso: (cb) => T.event.listen('lote:progreso', (e) => cb(e.payload)).then((f) => f),
   alFin: (cb) => T.event.listen('lote:fin', (e) => cb(e.payload)).then((f) => f),
@@ -91,6 +92,8 @@ const mock = {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.max(1, Math.round(w * k))}" height="${Math.max(1, Math.round(a * k))}" viewBox="0 0 ${w} ${a}"><rect width="100%" height="100%" fill="hsl(${h} 70% 55%)"/><circle cx="${w * .7}" cy="${a * .35}" r="${Math.min(w, a) * .18}" fill="hsl(${(h + 60) % 360} 80% 80%)"/><path d="M0 ${a} L${w * .4} ${a * .5} L${w * .65} ${a * .8} L${w * .8} ${a * .6} L${w} ${a} Z" fill="hsl(${h} 60% 30%)"/></svg>`;
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   },
+  // El mock no tiene sistema de archivos: la regla de texto de app.js sigue valiendo en el navegador.
+  puedeSobrescribirOriginales: async () => false,
   leerAjustes: async () => ajustesMock,
   guardarAjustes: async (a) => { ajustesMock = a; },
   // Tema de ejemplo (Tokyo Night, aprox.) para ver el modo Omarchy: añade ?omarchy a la URL.
