@@ -38,6 +38,17 @@ pub const PRESUPUESTO_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// (RGBA + copia): estimación sin medir.
 pub const BYTES_POR_PIXEL: u64 = 12;
 
+/// Píxeles que ocupa una imagen en el lote: el mayor entre los de la entrada
+/// y los de la salida calculada con `parametros`. Una ampliación desde una
+/// entrada pequeña puede pedir una salida enorme, y el presupuesto de hilos
+/// debe dimensionarse por lo que se va a procesar, no solo por lo que entra.
+pub fn pixeles_de_trabajo(imagen: &InfoImagen, ajustes: &Ajustes) -> u64 {
+    let entrada = u64::from(imagen.ancho) * u64::from(imagen.alto);
+    let p = parametros(ajustes, imagen);
+    let salida = u64::from(p.width) * u64::from(p.height);
+    entrada.max(salida)
+}
+
 /// Hilos que caben en el presupuesto para imágenes de hasta `max_pixeles`:
 /// el presupuesto repartido entre los bytes de la imagen más grande, acotado
 /// entre 1 y los núcleos disponibles (sin núcleos, 1).
@@ -594,10 +605,12 @@ pub fn lote(
     };
     // El pool se limita al presupuesto: una imagen de 100 MP decodificada ocupa
     // varios GB; con los núcleos todos en paralelo pueden agotar la memoria.
+    // Se dimensiona por la salida prevista, no solo por la entrada: una ampliación
+    // desde una entrada pequeña puede pedir una salida enorme.
     let max_pixeles = rutas
         .iter()
         .filter_map(|r| info(r).ok())
-        .map(|i| u64::from(i.ancho) * u64::from(i.alto))
+        .map(|i| pixeles_de_trabajo(&i, ajustes))
         .max()
         .unwrap_or(0);
     let hilos = hilos_para(max_pixeles, rayon::current_num_threads());

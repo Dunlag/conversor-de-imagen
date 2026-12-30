@@ -1,6 +1,6 @@
 use conversor_imagen::{
     ajustes, tema,
-    tipos::{Ajustes, Redimension},
+    tipos::{Ajustes, InfoImagen, Redimension},
     trabajo,
 };
 use std::{
@@ -798,6 +798,53 @@ fn sobrescribir_detecta_colision_a_traves_de_enlace_con_entrada_no_valida() {
     );
     // El archivo ajeno queda intacto: no se pisó a través del enlace.
     assert_eq!(fs::read(&a_webp).unwrap(), antes);
+}
+
+#[test]
+fn pixeles_de_trabajo_es_el_mayor_entro_salida() {
+    // Una ampliación desde una entrada pequeña puede pedir una salida enorme:
+    // el presupuesto de hilos debe dimensionarse por la salida, no por la entrada.
+    let imagen = InfoImagen {
+        ruta: "muestra.png".into(),
+        nombre: "muestra.png".into(),
+        formato: "png".into(),
+        ancho: 400,
+        alto: 400,
+        peso: 1000,
+    };
+    assert_eq!(
+        trabajo::pixeles_de_trabajo(
+            &imagen,
+            &Ajustes {
+                redimension: Redimension::Ancho { valor: 3000 },
+                ..Ajustes::default()
+            }
+        ),
+        9_000_000
+    );
+    assert_eq!(
+        trabajo::pixeles_de_trabajo(&imagen, &Ajustes::default()),
+        160_000
+    );
+    // Entrada mayor que la salida: se dimensiona por la entrada.
+    let grande = InfoImagen {
+        ruta: "grande.png".into(),
+        nombre: "grande.png".into(),
+        formato: "png".into(),
+        ancho: 4000,
+        alto: 3000,
+        peso: 1000,
+    };
+    assert_eq!(
+        trabajo::pixeles_de_trabajo(
+            &grande,
+            &Ajustes {
+                redimension: Redimension::Porcentaje { valor: 50 },
+                ..Ajustes::default()
+            }
+        ),
+        12_000_000
+    );
 }
 
 #[test]
