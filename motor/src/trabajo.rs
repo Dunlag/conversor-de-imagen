@@ -387,7 +387,9 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
         // El límite también aplica a la salida: una redimensión puede pedir
         // miles de millones de píxeles desde una imagen pequeña dentro del límite.
         if u64::from(p.width) * u64::from(p.height) > LIMITE_PIXELES {
-            return Err("La imagen de salida sería demasiado grande (máx. 100 megapíxeles).".into());
+            return Err(
+                "La imagen de salida sería demasiado grande (máx. 100 megapíxeles).".into(),
+            );
         }
         // Lectura con tope y validación inmediata: el archivo se abre una vez
         // y se comprueba sobre lo leído, para que no se pueda cambiar entre
