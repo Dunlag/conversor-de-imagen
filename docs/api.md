@@ -47,6 +47,7 @@
 | `leer_tema_omarchy` | — | `{ nombre: string\|null, modo: "claro"\|"oscuro"\|null, colores: { [clave]: "#rrggbb" } }` o `null` fuera de Omarchy. Lee `${XDG_STATE_HOME:-~/.local/state}/omarchy/current/theme/colors.toml` (solo claves `clave = "#hex"` válidas, más `mode`); no lanza. Sin watcher en v1: el frontend lo reconsulta al recuperar el foco |
 | `miniatura` | `ruta: string`, `lado: number` (32..1600, lado mayor en px) | `string`: `data:image/jpeg;base64,...` (o `image/png` si tiene transparencia), mantiene proporción. Rechaza con error en español si no es imagen válida. Pura lectura; puede llamarse en paralelo. Sirve para la lista (≈96), la vista grande (≈1200) y para ver el resultado (`salida`) |
 | `guardar_ajustes` | `ajustes: Ajustes` | `void` (valida; un valor inválido devuelve error en español) |
+| `puede_sobrescribir_originales` | `rutas: string[]`, `ajustes: Ajustes` | `boolean`: si la configuración puede sobrescribir los originales de las rutas. Resuelve los enlaces simbólicos con `canonicalize` (el JS no puede), así que una carpeta de salida enlazada a la de los originales se detecta. Si el cómputo falla, devuelve `true` (en la duda, se avisa). |
 
 Errores: `invoke` rechaza con un string en español, apto para mostrar.
 

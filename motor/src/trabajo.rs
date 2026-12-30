@@ -559,6 +559,50 @@ fn clave_canonica(ruta: &str) -> String {
     normalizar_clave(&clave, !cfg!(any(windows, target_os = "macos")))
 }
 
+/// ¿Esta configuración puede sobrescribir los originales de `rutas`? Misma
+/// regla que el JS (`src/nucleo/sobrescritura.js`) pero resolviendo los enlaces
+/// simbólicos con `fs::canonicalize` (si falla, la ruta tal cual): así se detecta
+/// una carpeta de salida enlazada a la carpeta de los originales, que el JS no ve
+/// al comparar como texto.
+pub fn puede_sobrescribir_originales(rutas: &[String], ajustes: &Ajustes) -> bool {
+    if ajustes.si_existe != "sobrescribir" {
+        return false;
+    }
+    if !ajustes.salida.sufijo.is_empty() {
+        return false;
+    }
+    // Sin carpeta de salida se escribe junto al original: se puede sobrescribir.
+    let carpeta = ajustes
+        .salida
+        .carpeta
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
+    let Some(carpeta) = carpeta else {
+        return true;
+    };
+    // En la duda (no hay archivos), sí: la interfaz debe avisar.
+    if rutas.is_empty() {
+        return true;
+    }
+    // En Windows y macOS el sistema de archivos no distingue mayúsculas por defecto.
+    let distingue_mayusculas = !cfg!(any(windows, target_os = "macos"));
+    let canonica = |ruta: &str| {
+        let p = Path::new(ruta);
+        let resuelta = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        normalizar_clave(&resuelta.to_string_lossy(), distingue_mayusculas)
+    };
+    let destino = canonica(carpeta);
+    rutas.iter().any(|ruta| {
+        let p = Path::new(ruta);
+        let folder = p
+            .parent()
+            .filter(|c| !c.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        canonica(&folder.to_string_lossy()) == destino
+    })
+}
+
 /// Rutas del lote cuyo destino se solapa con otra entrada cuando se sobrescribe:
 /// dos entradas comparten destino, o el destino de una es la ruta de otra.
 /// Solo se mira con `si_existe == "sobrescribir"`; las entradas que no son

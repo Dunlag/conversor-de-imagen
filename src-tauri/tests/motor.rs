@@ -884,6 +884,106 @@ fn normalizar_clave_respeta_o_fusiona_mayusculas() {
     );
 }
 
+fn ajustes_sobrescribir() -> Ajustes {
+    let mut ajustes = Ajustes::default();
+    ajustes.si_existe = "sobrescribir".into();
+    ajustes.salida.sufijo.clear();
+    ajustes
+}
+
+#[test]
+fn puede_sobrescribir_originales_sigue_la_misma_regla_que_el_contrato() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let origen = carpeta.path().join("origen");
+    fs::create_dir(&origen).unwrap();
+    let entrada = origen.join("foto.png");
+    fs::copy(fixture("png"), &entrada).unwrap();
+    let ruta_entrada: String = entrada.to_string_lossy().into();
+    let mut ajustes = ajustes_sobrescribir();
+    // (a) salida en una carpeta distinta → false
+    let otra = carpeta.path().join("otra");
+    fs::create_dir(&otra).unwrap();
+    ajustes.salida.carpeta = Some(otra.to_string_lossy().into());
+    assert!(
+        !trabajo::puede_sobrescribir_originales(&[ruta_entrada.clone()], &ajustes),
+        "carpeta distinta no debe poder sobrescribir"
+    );
+    // (d) si_existe «renombrar» → false
+    let mut renombrar = ajustes.clone();
+    renombrar.si_existe = "renombrar".into();
+    assert!(!trabajo::puede_sobrescribir_originales(
+        &[ruta_entrada.clone()],
+        &renombrar
+    ));
+    // (c) sufijo «_min» → false
+    let mut con_sufijo = ajustes.clone();
+    con_sufijo.salida.sufijo = "_min".into();
+    assert!(!trabajo::puede_sobrescribir_originales(
+        &[ruta_entrada.clone()],
+        &con_sufijo
+    ));
+    // (e) sin carpeta de salida (None o vacía) → true
+    ajustes.salida.carpeta = None;
+    assert!(trabajo::puede_sobrescribir_originales(
+        &[ruta_entrada.clone()],
+        &ajustes
+    ));
+    ajustes.salida.carpeta = Some(String::new());
+    assert!(trabajo::puede_sobrescribir_originales(
+        &[ruta_entrada.clone()],
+        &ajustes
+    ));
+    // (f) rutas vacías con carpeta de salida → true (en la duda, sí)
+    ajustes.salida.carpeta = Some(origen.to_string_lossy().into());
+    assert!(trabajo::puede_sobrescribir_originales(&[], &ajustes));
+    // Salida en la carpeta de las entradas (sin enlaces) → true
+    assert!(trabajo::puede_sobrescribir_originales(
+        &[ruta_entrada.clone()],
+        &ajustes
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn puede_sobrescribir_originales_resuelve_enlaces_simbolicos() {
+    // La carpeta de salida es un enlace a la carpeta donde está la entrada:
+    // el JS lo compara como texto y no lo ve; el motor resuelve y sí lo ve.
+    let carpeta = tempfile::tempdir().unwrap();
+    let origen = carpeta.path().join("origen");
+    fs::create_dir(&origen).unwrap();
+    let entrada = origen.join("foto.png");
+    fs::copy(fixture("png"), &entrada).unwrap();
+    let ruta_entrada: String = entrada.to_string_lossy().into();
+    let enlace = carpeta.path().join("enlace");
+    std::os::unix::fs::symlink(&origen, &enlace).unwrap();
+    let mut ajustes = ajustes_sobrescribir();
+    ajustes.salida.carpeta = Some(enlace.to_string_lossy().into());
+    assert!(
+        trabajo::puede_sobrescribir_originales(&[ruta_entrada], &ajustes),
+        "el enlace a la carpeta de los originales debe detectarse"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn puede_sobrescribir_originales_distingue_mayusculas_de_carpetas() {
+    // En Linux «Origen» y «origen» son dos carpetas distintas: la salida en
+    // «origen» NO puede sobrescribir los originales de «Origen».
+    let carpeta = tempfile::tempdir().unwrap();
+    let origen_mayuscula = carpeta.path().join("Origen");
+    let origen_minuscula = carpeta.path().join("origen");
+    fs::create_dir(&origen_mayuscula).unwrap();
+    fs::create_dir(&origen_minuscula).unwrap();
+    let entrada = origen_mayuscula.join("foto.png");
+    fs::copy(fixture("png"), &entrada).unwrap();
+    let mut ajustes = ajustes_sobrescribir();
+    ajustes.salida.carpeta = Some(origen_minuscula.to_string_lossy().into());
+    assert!(
+        !trabajo::puede_sobrescribir_originales(&[entrada.to_string_lossy().into()], &ajustes),
+        "carpetas que solo difieren en mayúsculas no deben confundirse en Linux"
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn no_colisionan_nombres_que_solo_difieren_en_mayusculas() {

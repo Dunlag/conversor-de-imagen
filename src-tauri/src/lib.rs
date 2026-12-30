@@ -27,6 +27,16 @@ async fn leer_info(rutas: Vec<String>) -> Vec<InfoImagen> {
 }
 
 #[tauri::command]
+async fn puede_sobrescribir_originales(rutas: Vec<String>, ajustes: Ajustes) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        trabajo::puede_sobrescribir_originales(&rutas, &ajustes)
+    })
+    .await
+    // En la duda, sí: si el join falla, se avisa como si pudiera sobrescribir.
+    .unwrap_or(true)
+}
+
+#[tauri::command]
 async fn miniatura(ruta: String, lado: u32) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || trabajo::miniatura(&ruta, lado))
         .await
@@ -155,6 +165,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             leer_info,
             miniatura,
+            puede_sobrescribir_originales,
             procesar_lote,
             cancelar_lote,
             leer_ajustes,
@@ -183,6 +194,7 @@ mod pruebas_ipc {
             .invoke_handler(tauri::generate_handler![
                 leer_info,
                 miniatura,
+                puede_sobrescribir_originales,
                 procesar_lote,
                 cancelar_lote,
                 leer_ajustes,
