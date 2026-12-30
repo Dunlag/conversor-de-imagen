@@ -566,6 +566,30 @@ fn rechaza_mas_de_cien_megapixeles_desde_cabecera_sin_decodificar() {
     );
 }
 
+#[test]
+fn rechaza_redimension_que_pida_mas_de_cien_megapixeles_de_salida() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let ruta = carpeta.path().join("estrecha.png");
+    // 1 × 100 000 px cabecera: dentro del límite de entrada, pero «ancho 1280»
+    // pediría una salida de 1280 × 128 000 000 px que agota la memoria.
+    fs::write(&ruta, png_solo_cabecera(1, 100_000)).unwrap();
+    con_timeout(move || {
+        let resultado = trabajo::procesar_archivo(
+            &ruta.to_str().unwrap(),
+            &Ajustes {
+                redimension: Redimension::Ancho { valor: 1280 },
+                ..Ajustes::default()
+            },
+        );
+        assert!(!resultado.ok);
+        assert_eq!(
+            resultado.error.as_deref(),
+            Some("La imagen de salida sería demasiado grande (máx. 100 megapíxeles).")
+        );
+    });
+    assert_eq!(fs::read_dir(carpeta.path()).unwrap().count(), 1);
+}
+
 fn rechazar_archivo_no_normal(ruta: PathBuf) {
     con_timeout(move || {
         let ruta = ruta.to_str().unwrap();

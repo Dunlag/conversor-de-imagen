@@ -326,6 +326,11 @@ pub fn procesar_archivo(ruta: &str, ajustes: &Ajustes) -> ResultadoArchivo {
         let permisos = fs::metadata(original).map_err(error_io)?.permissions();
         let mut temporal = NamedTempFile::new_in(carpeta).map_err(error_io)?;
         let mut p = parametros(ajustes, &imagen);
+        // El límite también aplica a la salida: una redimensión puede pedir
+        // miles de millones de píxeles desde una imagen pequeña dentro del límite.
+        if u64::from(p.width) * u64::from(p.height) > LIMITE_PIXELES {
+            return Err("La imagen de salida sería demasiado grande (máx. 100 megapíxeles).".into());
+        }
         let mut fuente = fs::read(ruta).map_err(error_io)?;
         let convertido = if formato != &imagen.formato {
             Some(
