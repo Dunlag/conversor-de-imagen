@@ -725,6 +725,81 @@ fn simulacion_de_lote_avisa_de_mismo_destino() {
     assert_eq!(fs::read_dir(&salida).unwrap().count(), 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn sobrescribir_detecta_colision_con_carpeta_de_salida_enlazada() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let a_png = carpeta.path().join("a.png");
+    let a_webp = carpeta.path().join("a.webp");
+    fs::copy(fixture("png"), &a_png).unwrap();
+    fs::copy(fixture("png"), &a_webp).unwrap();
+    let antes = fs::read(&a_webp).unwrap();
+    // Carpeta de salida que es un enlace a la misma carpeta de las entradas.
+    let enlace = carpeta.path().join("enlace");
+    std::os::unix::fs::symlink(carpeta.path(), &enlace).unwrap();
+    let mut ajustes = Ajustes::default();
+    ajustes.formato = "webp".into();
+    ajustes.salida.carpeta = Some(enlace.to_string_lossy().into());
+    ajustes.salida.sufijo.clear();
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![
+        a_png.to_string_lossy().into(),
+        a_webp.to_string_lossy().into(),
+    ];
+    let resultados = trabajo::lote(&rutas, &ajustes, &AtomicBool::new(false), |_, _| {});
+    let nombre_a_png: String = a_png.to_string_lossy().into();
+    let de_a_png = resultados
+        .iter()
+        .find(|r| r.ruta == nombre_a_png)
+        .expect("a.png debe estar en los resultados");
+    assert!(!de_a_png.ok);
+    assert_eq!(
+        de_a_png.error.as_deref(),
+        Some("El destino coincide con otro archivo del lote.")
+    );
+    // El original a.webp queda intacto: no se pisó por el enlace.
+    assert_eq!(fs::read(&a_webp).unwrap(), antes);
+}
+
+#[cfg(unix)]
+#[test]
+fn sobrescribir_detecta_colision_a_traves_de_enlace_con_entrada_no_valida() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let a_png = carpeta.path().join("a.png");
+    let a_webp = carpeta.path().join("a.webp");
+    fs::copy(fixture("png"), &a_png).unwrap();
+    // a.webp existe pero no es una imagen válida: no entra al mapa de destinos,
+    // así que la única regla que puede detectarla es destino-vs-entrada.
+    fs::write(&a_webp, b"basura que no es imagen").unwrap();
+    let antes = fs::read(&a_webp).unwrap();
+    // Carpeta de salida que es un enlace a la misma carpeta de las entradas:
+    // textualmente «enlace/a.webp» no es «carpeta/a.webp».
+    let enlace = carpeta.path().join("enlace");
+    std::os::unix::fs::symlink(carpeta.path(), &enlace).unwrap();
+    let mut ajustes = Ajustes::default();
+    ajustes.formato = "webp".into();
+    ajustes.salida.carpeta = Some(enlace.to_string_lossy().into());
+    ajustes.salida.sufijo.clear();
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![
+        a_png.to_string_lossy().into(),
+        a_webp.to_string_lossy().into(),
+    ];
+    let resultados = trabajo::lote(&rutas, &ajustes, &AtomicBool::new(false), |_, _| {});
+    let nombre_a_png: String = a_png.to_string_lossy().into();
+    let de_a_png = resultados
+        .iter()
+        .find(|r| r.ruta == nombre_a_png)
+        .expect("a.png debe estar en los resultados");
+    assert!(!de_a_png.ok);
+    assert_eq!(
+        de_a_png.error.as_deref(),
+        Some("El destino coincide con otro archivo del lote.")
+    );
+    // El archivo ajeno queda intacto: no se pisó a través del enlace.
+    assert_eq!(fs::read(&a_webp).unwrap(), antes);
+}
+
 fn rechazar_archivo_no_normal(ruta: PathBuf) {
     con_timeout(move || {
         let ruta = ruta.to_str().unwrap();

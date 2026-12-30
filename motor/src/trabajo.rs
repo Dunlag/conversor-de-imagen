@@ -467,25 +467,42 @@ pub fn sin_caer(
     }
 }
 
+/// Clave canónica de una ruta: la carpeta resuelta (sin enlaces simbólicos)
+/// más el nombre del archivo. Dos rutas que apuntan al mismo archivo real
+/// comparten clave aunque su texto difiera; si la carpeta no se puede
+/// resolver, se usa la ruta tal cual.
+fn clave_canonica(ruta: &str) -> String {
+    let p = Path::new(ruta);
+    let carpeta = p
+        .parent()
+        .filter(|c| !c.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let nombre = p.file_name().unwrap_or_default();
+    let resuelta = fs::canonicalize(carpeta).unwrap_or_else(|_| carpeta.to_path_buf());
+    resuelta.join(nombre).to_string_lossy().into_owned()
+}
+
 /// Rutas del lote cuyo destino se solapa con otra entrada cuando se sobrescribe:
 /// dos entradas comparten destino, o el destino de una es la ruta de otra.
 /// Solo se mira con `si_existe == "sobrescribir"`; las entradas que no son
 /// imágenes válidas se dejan para el procesado normal (que las rechazará).
 fn colisiones_sobrescritura(rutas: &[String], ajustes: &Ajustes) -> HashSet<String> {
+    let entradas: HashSet<String> = rutas.iter().map(|r| clave_canonica(r)).collect();
     let mut mapa: HashMap<String, Vec<String>> = HashMap::new();
     for ruta in rutas {
         if let Ok(imagen) = info(ruta) {
             let destino = destino(ruta, ajustes, &imagen).ruta(0);
-            mapa.entry(destino.to_string_lossy().into_owned())
+            mapa.entry(clave_canonica(&destino.to_string_lossy()))
                 .or_default()
                 .push(ruta.clone());
         }
     }
     let mut marcadas = HashSet::new();
     for (destino, origen) in mapa {
+        let propia = clave_canonica(&origen[0]);
         let compartida = origen.len() > 1
             // El destino coincide con la entrada de otra ruta del lote (no consigo misma).
-            || (origen.len() == 1 && destino != origen[0] && rutas.contains(&destino));
+            || (origen.len() == 1 && destino != propia && entradas.contains(&destino));
         if compartida {
             for r in origen {
                 marcadas.insert(r);
