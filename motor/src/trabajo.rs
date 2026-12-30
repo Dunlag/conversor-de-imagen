@@ -29,6 +29,8 @@ fn resolver_error(resultado: &mut ResultadoArchivo, error: String) {
 }
 
 pub const LIMITE_PIXELES: u64 = 100_000_000;
+/// Tope de tamaño de archivo en bytes: evita cargar relleno enorme en memoria.
+pub const LIMITE_BYTES: u64 = 512 * 1024 * 1024;
 
 fn error_io(e: impl std::fmt::Display) -> String {
     format!("No se pudo acceder al archivo: {e}")
@@ -49,6 +51,10 @@ pub fn info(ruta: &str) -> Result<InfoImagen, String> {
     let metadata = fs::metadata(ruta).map_err(error_io)?;
     if !metadata.is_file() {
         return Err("La ruta no es un archivo normal.".into());
+    }
+    // El tope de bytes evita cargar un archivo con relleno enorme antes de decodificar.
+    if metadata.len() > LIMITE_BYTES {
+        return Err("El archivo es demasiado grande (máx. 512 MB).".into());
     }
     let lector = ImageReader::open(ruta)
         .map_err(error_io)?

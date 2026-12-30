@@ -590,6 +590,17 @@ fn rechaza_redimension_que_pida_mas_de_cien_megapixeles_de_salida() {
     assert_eq!(fs::read_dir(carpeta.path()).unwrap().count(), 1);
 }
 
+#[test]
+fn rechaza_archivos_de_mas_de_512_megabytes() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let ruta = carpeta.path().join("enorme.png");
+    // Disperso: ocupa poco en disco pero informa un tamaño que no cabe en el límite.
+    let archivo = fs::File::create(&ruta).unwrap();
+    archivo.set_len(trabajo::LIMITE_BYTES + 1).unwrap();
+    let esperado = "El archivo es demasiado grande (máx. 512 MB).";
+    assert_eq!(trabajo::info(ruta.to_str().unwrap()).unwrap_err(), esperado);
+}
+
 fn rechazar_archivo_no_normal(ruta: PathBuf) {
     con_timeout(move || {
         let ruta = ruta.to_str().unwrap();
