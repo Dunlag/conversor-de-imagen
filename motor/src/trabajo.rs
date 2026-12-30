@@ -4,7 +4,7 @@ use caesium::{SupportedFileTypes, parameters::CSParameters};
 use image::{ImageFormat, ImageReader};
 use rayon::prelude::*;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     io::{Cursor, Write},
     path::Path,
@@ -456,6 +456,47 @@ pub fn sin_caer(
     }
 }
 
+/// Rutas del lote cuyo destino se solapa con otra entrada cuando se sobrescribe:
+/// dos entradas comparten destino, o el destino de una es la ruta de otra.
+/// Solo se mira con `si_existe == "sobrescribir"`; las entradas que no son
+/// imágenes válidas se dejan para el procesado normal (que las rechazará).
+fn colisiones_sobrescritura(rutas: &[String], ajustes: &Ajustes) -> HashSet<String> {
+    let mut mapa: HashMap<String, Vec<String>> = HashMap::new();
+    for ruta in rutas {
+        if let Ok(imagen) = info(ruta) {
+            let destino = destino(ruta, ajustes, &imagen).ruta(0);
+            mapa.entry(destino.to_string_lossy().into_owned())
+                .or_default()
+                .push(ruta.clone());
+        }
+    }
+    let mut marcadas = HashSet::new();
+    for (destino, origen) in mapa {
+        let compartida = origen.len() > 1
+            // El destino coincide con la entrada de otra ruta del lote (no consigo misma).
+            || (origen.len() == 1 && destino != origen[0] && rutas.contains(&destino));
+        if compartida {
+            for r in origen {
+                marcadas.insert(r);
+            }
+        }
+    }
+    marcadas
+}
+
+fn resultado_colision(ruta: &str) -> ResultadoArchivo {
+    ResultadoArchivo {
+        ruta: ruta.into(),
+        salida: String::new(),
+        ok: false,
+        ya_optimizado: false,
+        omitido: false,
+        peso_antes: fs::metadata(ruta).map_or(0, |m| m.len()),
+        peso_despues: 0,
+        error: Some("El destino coincide con otro archivo del lote.".into()),
+    }
+}
+
 pub fn lote(
     rutas: &[String],
     ajustes: &Ajustes,
@@ -463,17 +504,28 @@ pub fn lote(
     progreso: impl Fn(usize, &ResultadoArchivo) + Sync,
 ) -> Vec<ResultadoArchivo> {
     let hechos = Mutex::new(0);
+    // Al sobrescribir, dos entradas que escriben el mismo destino se marcan
+    // antes de procesar: nadie pisa a nadie sin avisar.
+    let colision = if ajustes.si_existe == "sobrescribir" {
+        colisiones_sobrescritura(rutas, ajustes)
+    } else {
+        HashSet::new()
+    };
     rutas
         .par_iter()
         .filter_map(|ruta| {
             if cancelado.load(Ordering::SeqCst) {
                 return None;
             }
-            // Un pánico en una biblioteca no debe cancelar el resto del lote.
-            let resultado = sin_caer(
-                ruta,
-                std::panic::AssertUnwindSafe(|| procesar_archivo(ruta, ajustes)),
-            );
+            let resultado = if colision.contains(ruta.as_str()) {
+                resultado_colision(ruta)
+            } else {
+                // Un pánico en una biblioteca no debe cancelar el resto del lote.
+                sin_caer(
+                    ruta,
+                    std::panic::AssertUnwindSafe(|| procesar_archivo(ruta, ajustes)),
+                )
+            };
             // Serializar el contador junto al envío mantiene el progreso monótono.
             let mut hechos = hechos.lock().unwrap_or_else(|e| e.into_inner());
             *hechos += 1;

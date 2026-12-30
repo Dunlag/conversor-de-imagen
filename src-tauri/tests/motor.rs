@@ -613,6 +613,65 @@ fn un_panico_en_un_archivo_no_tumba_el_lote() {
     assert_eq!(resultado.ruta, ruta);
 }
 
+#[test]
+fn sobrescribir_no_pisa_otra_entrada_del_lote() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let a_png = carpeta.path().join("a.png");
+    let a_webp = carpeta.path().join("a.webp");
+    // Ambos son la misma imagen válida (el formato se detecta por contenido).
+    fs::copy(fixture("png"), &a_png).unwrap();
+    fs::copy(fixture("png"), &a_webp).unwrap();
+    let antes = fs::read(&a_webp).unwrap();
+    let mut ajustes = Ajustes::default();
+    ajustes.formato = "webp".into();
+    ajustes.salida.sufijo.clear();
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![
+        a_png.to_string_lossy().into(),
+        a_webp.to_string_lossy().into(),
+    ];
+    let resultados = trabajo::lote(&rutas, &ajustes, &AtomicBool::new(false), |_, _| {});
+    let nombre_a_png: String = a_png.to_string_lossy().into();
+    let de_a_png = resultados
+        .iter()
+        .find(|r| r.ruta == nombre_a_png)
+        .expect("a.png debe estar en los resultados");
+    assert!(!de_a_png.ok);
+    assert_eq!(
+        de_a_png.error.as_deref(),
+        Some("El destino coincide con otro archivo del lote.")
+    );
+    // El original a.webp (otra entrada del lote) queda intacto.
+    assert_eq!(fs::read(&a_webp).unwrap(), antes);
+}
+
+#[test]
+fn sobrescribir_no_escribe_dos_entradas_con_mismo_destino() {
+    let carpeta = tempfile::tempdir().unwrap();
+    let salida = carpeta.path().join("salida");
+    fs::create_dir(&salida).unwrap();
+    let dir1 = carpeta.path().join("dir1");
+    let dir2 = carpeta.path().join("dir2");
+    fs::create_dir(&dir1).unwrap();
+    fs::create_dir(&dir2).unwrap();
+    let x1 = dir1.join("x.jpg");
+    let x2 = dir2.join("x.jpg");
+    fs::copy(fixture("jpg"), &x1).unwrap();
+    fs::copy(fixture("jpg"), &x2).unwrap();
+    let mut ajustes = Ajustes::default();
+    ajustes.salida.carpeta = Some(salida.to_string_lossy().into());
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![x1.to_string_lossy().into(), x2.to_string_lossy().into()];
+    let resultados = trabajo::lote(&rutas, &ajustes, &AtomicBool::new(false), |_, _| {});
+    // Ninguna se informa como correcta en silencio: al menos una con error de colisión.
+    assert!(
+        resultados.iter().any(|r| !r.ok
+            && r.error.as_deref() == Some("El destino coincide con otro archivo del lote."))
+    );
+    // El destino compartido no se escribe con el contenido de una sola sin avisar.
+    assert!(!salida.join("x.jpg").exists());
+}
+
 fn rechazar_archivo_no_normal(ruta: PathBuf) {
     con_timeout(move || {
         let ruta = ruta.to_str().unwrap();
