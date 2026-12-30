@@ -31,6 +31,24 @@ fn resolver_error(resultado: &mut ResultadoArchivo, error: String) {
 pub const LIMITE_PIXELES: u64 = 100_000_000;
 /// Tope de tamaño de archivo en bytes: evita cargar relleno enorme en memoria.
 pub const LIMITE_BYTES: u64 = 512 * 1024 * 1024;
+/// Presupuesto de memoria del lote (estimación sin medir): cuántos bytes
+/// puede estar usando el motor procesando imágenes en paralelo.
+pub const PRESUPUESTO_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Bytes que ocupa una imagen decodificada y su copia de salida por píxel
+/// (RGBA + copia): estimación sin medir.
+pub const BYTES_POR_PIXEL: u64 = 12;
+
+/// Hilos que caben en el presupuesto para imágenes de hasta `max_pixeles`:
+/// el presupuesto repartido entre los bytes de la imagen más grande, acotado
+/// entre 1 y los núcleos disponibles (sin núcleos, 1).
+pub fn hilos_para(max_pixeles: u64, nucleos: usize) -> usize {
+    let por_imagen = max_pixeles.max(1) * BYTES_POR_PIXEL;
+    let caben = (PRESUPUESTO_BYTES / por_imagen) as usize;
+    if nucleos == 0 {
+        return 1;
+    }
+    caben.clamp(1, nucleos)
+}
 
 fn error_io(e: impl std::fmt::Display) -> String {
     format!("No se pudo acceder al archivo: {e}")
@@ -539,26 +557,42 @@ pub fn lote(
     } else {
         HashSet::new()
     };
-    rutas
-        .par_iter()
-        .filter_map(|ruta| {
-            if cancelado.load(Ordering::SeqCst) {
-                return None;
-            }
-            let resultado = if colision.contains(ruta.as_str()) {
-                resultado_colision(ruta)
-            } else {
-                // Un pánico en una biblioteca no debe cancelar el resto del lote.
-                sin_caer(
-                    ruta,
-                    std::panic::AssertUnwindSafe(|| procesar_archivo(ruta, ajustes)),
-                )
-            };
-            // Serializar el contador junto al envío mantiene el progreso monótono.
-            let mut hechos = hechos.lock().unwrap_or_else(|e| e.into_inner());
-            *hechos += 1;
-            progreso(*hechos, &resultado);
-            Some(resultado)
-        })
-        .collect()
+    // El pool se limita al presupuesto: una imagen de 100 MP decodificada ocupa
+    // varios GB; con los núcleos todos en paralelo pueden agotar la memoria.
+    let max_pixeles = rutas
+        .iter()
+        .filter_map(|r| info(r).ok())
+        .map(|i| u64::from(i.ancho) * u64::from(i.alto))
+        .max()
+        .unwrap_or(0);
+    let hilos = hilos_para(max_pixeles, rayon::current_num_threads());
+    let procesar = || {
+        rutas
+            .par_iter()
+            .filter_map(|ruta| {
+                if cancelado.load(Ordering::SeqCst) {
+                    return None;
+                }
+                let resultado = if colision.contains(ruta.as_str()) {
+                    resultado_colision(ruta)
+                } else {
+                    // Un pánico en una biblioteca no debe cancelar el resto del lote.
+                    sin_caer(
+                        ruta,
+                        std::panic::AssertUnwindSafe(|| procesar_archivo(ruta, ajustes)),
+                    )
+                };
+                // Serializar el contador junto al envío mantiene el progreso monótono.
+                let mut hechos = hechos.lock().unwrap_or_else(|e| e.into_inner());
+                *hechos += 1;
+                progreso(*hechos, &resultado);
+                Some(resultado)
+            })
+            .collect()
+    };
+    match rayon::ThreadPoolBuilder::new().num_threads(hilos).build() {
+        Ok(pool) => pool.install(procesar),
+        // Si el pool no se puede construir, el pool global como antes.
+        Err(_) => procesar(),
+    }
 }

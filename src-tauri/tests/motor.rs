@@ -800,6 +800,20 @@ fn sobrescribir_detecta_colision_a_traves_de_enlace_con_entrada_no_valida() {
     assert_eq!(fs::read(&a_webp).unwrap(), antes);
 }
 
+#[test]
+fn hilos_para_acota_la_concurrencia_por_presupuesto() {
+    // 100 MP × 12 bytes/píxel = 1,2 GB por imagen: con 4 GiB de presupuesto
+    // solo caben 3 en paralelo, aunque haya 16 núcleos.
+    assert_eq!(trabajo::hilos_para(100_000_000, 16), 3);
+    // Imagen pequeña: caben todas las imágenes en paralelo, sin exceder los núcleos.
+    assert_eq!(trabajo::hilos_para(1_000_000, 16), 16);
+    // El presupuesto nunca da más hilos que núcleos disponibles.
+    assert_eq!(trabajo::hilos_para(100_000_000, 2), 2);
+    // Sin píxeles conocidos (lote sin imágenes válidas): un hilo, no cero.
+    assert_eq!(trabajo::hilos_para(0, 8), 8);
+    assert_eq!(trabajo::hilos_para(100_000_000, 0), 1);
+}
+
 fn rechazar_archivo_no_normal(ruta: PathBuf) {
     con_timeout(move || {
         let ruta = ruta.to_str().unwrap();
