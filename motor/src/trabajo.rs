@@ -531,6 +531,17 @@ pub fn sin_caer(
     }
 }
 
+/// Normaliza una clave canónica para sistemas de archivos que no distinguen
+/// mayúsculas: con `distingue_mayusculas` se devuelve tal cual, y sin él,
+/// en minúsculas.
+pub fn normalizar_clave(clave: &str, distingue_mayusculas: bool) -> String {
+    if distingue_mayusculas {
+        clave.to_string()
+    } else {
+        clave.to_lowercase()
+    }
+}
+
 /// Clave canónica de una ruta: la carpeta resuelta (sin enlaces simbólicos)
 /// más el nombre del archivo. Dos rutas que apuntan al mismo archivo real
 /// comparten clave aunque su texto difiera; si la carpeta no se puede
@@ -543,7 +554,9 @@ fn clave_canonica(ruta: &str) -> String {
         .unwrap_or(Path::new("."));
     let nombre = p.file_name().unwrap_or_default();
     let resuelta = fs::canonicalize(carpeta).unwrap_or_else(|_| carpeta.to_path_buf());
-    resuelta.join(nombre).to_string_lossy().into_owned()
+    // En Windows y macOS el sistema de archivos no distingue mayúsculas por defecto.
+    let clave = resuelta.join(nombre).to_string_lossy().into_owned();
+    normalizar_clave(&clave, !cfg!(any(windows, target_os = "macos")))
 }
 
 /// Rutas del lote cuyo destino se solapa con otra entrada cuando se sobrescribe:

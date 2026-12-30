@@ -870,6 +870,43 @@ fn hilos_para_satura_con_pixeles_de_u64_maximo() {
 }
 
 #[test]
+fn normalizar_clave_respeta_o_fusiona_mayusculas() {
+    // Con distinción de mayúsculas la clave se devuelve tal cual;
+    // sin ella, se devuelve en minúsculas para que el sistema de
+    // archivos que no las distingue vea una sola clave.
+    assert_eq!(
+        trabajo::normalizar_clave("/x/Foto.WEBP", true),
+        "/x/Foto.WEBP"
+    );
+    assert_eq!(
+        trabajo::normalizar_clave("/x/Foto.WEBP", false),
+        "/x/foto.webp"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn no_colisionan_nombres_que_solo_difieren_en_mayusculas() {
+    // En Linux son dos archivos distintos: un lote con «sobrescribir»
+    // formato original y sufijo vacío debe procesar ambos sin colisión.
+    let carpeta = tempfile::tempdir().unwrap();
+    let mayuscula = carpeta.path().join("Foto.png");
+    let minuscula = carpeta.path().join("foto.png");
+    fs::copy(fixture("png"), &mayuscula).unwrap();
+    fs::copy(fixture("png"), &minuscula).unwrap();
+    let mut ajustes = Ajustes::default();
+    ajustes.salida.sufijo.clear();
+    ajustes.si_existe = "sobrescribir".into();
+    let rutas = vec![
+        mayuscula.to_string_lossy().into(),
+        minuscula.to_string_lossy().into(),
+    ];
+    let resultados = trabajo::lote(&rutas, &ajustes, &AtomicBool::new(false), |_, _| {});
+    assert!(resultados.iter().all(|r| r.ok), "{resultados:?}");
+    assert!(resultados.iter().all(|r| r.error.is_none()));
+}
+
+#[test]
 fn comprobar_lectura_valida_lo_leido_contra_la_info() {
     // La lectura debe coincidir con la información previa: mismo formato y dimensiones.
     let (_carpeta, ruta) = preparar("png");
